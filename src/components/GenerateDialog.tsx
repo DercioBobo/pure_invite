@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BatchOptions } from "@/lib/generate";
 import { fileNames, valuesFor, type GuestList } from "@/lib/guests";
-import { layoutLine } from "@/lib/layout";
+import { layoutField } from "@/lib/layout";
 import type { Design, Field, FontSet } from "@/lib/types";
 import type { GenerateMessage, GenerateRequest } from "@/workers/generate.worker";
 import Modal, { btn } from "./Modal";
@@ -61,7 +61,7 @@ export default function GenerateDialog({
       for (const f of fields) {
         const font = fonts[f.fontId]?.font;
         if (f.column && !values[f.id]) list.push({ index, name, problem: `“${f.label}” está vazio` });
-        else if (font && layoutLine(font, values[f.id], f, f).overflow)
+        else if (font && layoutField(font, f, values[f.id]).overflow)
           list.push({ index, name, problem: `“${f.label}” não cabe na caixa` });
       }
       if (mapped.length) {

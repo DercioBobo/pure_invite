@@ -1,8 +1,8 @@
-import { PDFDocument, PDFFont, PDFImage, rgb } from "pdf-lib";
+import { PDFDocument, PDFFont, PDFImage, rgb, setCharacterSpacing } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
 import { fileNames, valuesFor } from "./guests";
-import { layoutLine, toPdfY } from "./layout";
+import { layoutField, toPdfY } from "./layout";
 import type { Design, Field, FontSet } from "./types";
 
 type PdfLibFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
@@ -69,8 +69,8 @@ export class InviteWriter {
       const loaded = this.fonts[field.fontId];
       if (!loaded) throw new Error(`Font not loaded: ${field.fontId}`);
 
-      const L = layoutLine(loaded.font, values[field.id] ?? "", field, field);
-      if (!L.text) continue; // empty fields are hidden
+      const L = layoutField(loaded.font, field, values[field.id] ?? "");
+      if (L.lines.length === 0) continue; // empty fields are hidden
 
       let pdfFont = cache.fonts.get(field.fontId);
       if (!pdfFont) {
@@ -78,13 +78,17 @@ export class InviteWriter {
         cache.fonts.set(field.fontId, pdfFont);
       }
 
-      page.drawText(L.text, {
-        x: originX + L.x,
-        y: originY + toPdfY(pageHeight, L.baseline),
-        size: L.size,
-        font: pdfFont,
-        color: hexToRgb(field.color),
-      });
+      if (L.spacing) page.pushOperators(setCharacterSpacing(L.spacing));
+      for (const line of L.lines) {
+        page.drawText(line.text, {
+          x: originX + line.x,
+          y: originY + toPdfY(pageHeight, line.baseline),
+          size: L.size,
+          font: pdfFont,
+          color: hexToRgb(field.color),
+        });
+      }
+      if (L.spacing) page.pushOperators(setCharacterSpacing(0));
     }
   }
 

@@ -16,7 +16,7 @@ import {
   parseText,
   suggestColumn,
 } from "./guests";
-import type { Design, Field, FontSet } from "./types";
+import { withFieldDefaults, type Design, type Field, type FontSet } from "./types";
 
 describe("parsing", () => {
   it("reads tab-separated text pasted from Excel", () => {
@@ -111,14 +111,14 @@ describe("generateBatch", () => {
     fonts[f.id] = { id: f.id, bytes, font: fontkit.create(bytes) };
   }
   const fields: Field[] = [
-    {
+    withFieldDefaults({
       id: "f1", label: "Nome", text: "Nome", column: "Nome", x: 60, y: 300, w: 300, h: 44,
       fontId: "great-vibes", maxSize: 30, minSize: 10, color: "#3b2f2f", align: "center",
-    },
-    {
+    }),
+    withFieldDefaults({
       id: "f2", label: "Mesa", text: "", column: "Mesa", x: 160, y: 470, w: 100, h: 24,
-      fontId: "prata", maxSize: 14, minSize: 8, color: "#3b2f2f", align: "center",
-    },
+      fontId: "prata", maxSize: 14, minSize: 8, color: "#3b2f2f", align: "center", prefix: "Mesa ",
+    }),
   ];
   const rows = Array.from({ length: 30 }, (_, i) => ({ Nome: `Convidado Número ${i + 1}`, Mesa: String((i % 8) + 1) }));
 

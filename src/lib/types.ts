@@ -1,6 +1,8 @@
 import type { Font } from "@pdf-lib/fontkit";
 
 export type Align = "left" | "center" | "right";
+export type VAlign = "top" | "middle" | "bottom";
+export type Fit = "shrink" | "wrap";
 
 /**
  * A text field placed on the design.
@@ -24,6 +26,32 @@ export interface Field {
   minSize: number;
   color: string; // #rrggbb
   align: Align;
+  vAlign: VAlign;
+  /** "Mesa " + "4" → "Mesa 4". Only added when the value is not empty. */
+  prefix: string;
+  suffix: string;
+  uppercase: boolean;
+  /** Extra space after each letter, in 1/1000 of the font size. */
+  letterSpacing: number;
+  fit: Fit;
+  maxLines: number;
+  lineHeight: number;
+}
+
+/** Defaults for options added after the first version (old saves lack them). */
+export const FIELD_DEFAULTS = {
+  vAlign: "middle",
+  prefix: "",
+  suffix: "",
+  uppercase: false,
+  letterSpacing: 0,
+  fit: "shrink",
+  maxLines: 2,
+  lineHeight: 1.2,
+} as const satisfies Partial<Field>;
+
+export function withFieldDefaults(f: Partial<Field> & Pick<Field, "id">): Field {
+  return { ...FIELD_DEFAULTS, column: null, ...f } as Field;
 }
 
 export interface Design {

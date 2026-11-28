@@ -17,9 +17,11 @@ import {
   type GuestList,
   type RawTable,
 } from "@/lib/guests";
-import { layoutLine, PT_PER_MM, type LineLayout } from "@/lib/layout";
+import { layoutField, type TextLayout } from "@/lib/layout";
+import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { clearSaved, loadSaved, saveDesign, saveProject, type GuestImport, type SavedProject } from "@/lib/storage";
-import type { Align, Design, Field, FontSet } from "@/lib/types";
+import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
+import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
 import GenerateDialog from "./GenerateDialog";
 import { GuestTableDialog, PasteDialog } from "./GuestDialogs";
 
@@ -37,9 +39,7 @@ interface Drag {
   orig: Pick<Field, "x" | "y" | "w" | "h">;
 }
 
-const MIN_BOX = 12; // pt
 
-const toMm = (pt: number) => Math.round((pt / PT_PER_MM) * 10) / 10;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function formatSavedAt(at: number) {
@@ -71,6 +71,8 @@ export default function Editor() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [restored, setRestored] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
+  const [guides, setGuides] = useState<Guides | null>(null);
+  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLCanvasElement>(null);
@@ -82,6 +84,13 @@ export default function Editor() {
   const savedDesignRef = useRef<Design | null>(null);
   const pendingRef = useRef<ProjectData | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Undo/redo of field edits: snapshots of the fields array.
+  const historyRef = useRef<{ past: Field[][]; future: Field[][]; stable: Field[] }>({ past: [], future: [], stable: [] });
+  const historyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipHistoryRef = useRef(false);
+  /** Set before a discrete change (add, delete, duplicate) so it becomes its own undo step. */
+  const stepRef = useRef(false);
+  const latestFields = useRef(fields);
 
   const fontsReady = Object.keys(fonts).length === FONTS.length;
   const selected = fields.find((f) => f.id === selectedId) ?? null;
@@ -112,7 +121,8 @@ export default function Editor() {
           setDesign(savedDesign);
         }
         if (project) {
-          setFields(project.fields);
+          skipHistoryRef.current = true; // the restored state is the starting point, not an undo step
+          setFields(project.fields.map(withFieldDefaults));
           setGuests(project.guests);
           setGuestImport(project.guestImport);
           setPreviewIndex(project.previewIndex);
@@ -184,6 +194,9 @@ export default function Editor() {
     }
     savedDesignRef.current = null;
     nextId.current = 1;
+    historyRef.current = { past: [], future: [], stable: [] };
+    skipHistoryRef.current = true;
+    setHistoryCounts({ undo: 0, redo: 0 });
     setDesign(null);
     setFields([]);
     setGuests(null);
@@ -232,10 +245,10 @@ export default function Editor() {
   useEffect(() => () => void (output && URL.revokeObjectURL(output.url)), [output]);
 
   const layouts = useMemo(() => {
-    const map: Record<string, LineLayout> = {};
+    const map: Record<string, TextLayout> = {};
     for (const f of fields) {
       const lf = fonts[f.fontId];
-      if (lf) map[f.id] = layoutLine(lf.font, fieldValue(f, previewRow), f, f);
+      if (lf) map[f.id] = layoutField(lf.font, f, fieldValue(f, previewRow));
     }
     return map;
   }, [fields, fonts, previewRow]);
@@ -244,9 +257,94 @@ export default function Editor() {
     setFields((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
 
   const removeField = (id: string) => {
+    markStep();
     setFields((fs) => fs.filter((f) => f.id !== id));
     setSelectedId(null);
   };
+
+  /** Records the current fields as one undo step (if they changed). */
+  const commitHistory = useCallback(() => {
+    if (historyTimer.current) clearTimeout(historyTimer.current);
+    historyTimer.current = null;
+    const h = historyRef.current;
+    const current = latestFields.current;
+    if (current === h.stable) return;
+    h.past.push(h.stable);
+    if (h.past.length > 100) h.past.shift();
+    h.future = [];
+    h.stable = current;
+    setHistoryCounts({ undo: h.past.length, redo: 0 });
+  }, []);
+
+  // Group quick successive edits (typing, nudging) into one step; drags commit when they end.
+  useEffect(() => {
+    latestFields.current = fields;
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      historyRef.current.stable = fields;
+      return;
+    }
+    if (stepRef.current) {
+      stepRef.current = false;
+      commitHistory();
+      return;
+    }
+    if (historyTimer.current) clearTimeout(historyTimer.current);
+    if (!dragRef.current) historyTimer.current = setTimeout(commitHistory, 400);
+  }, [fields, commitHistory]);
+
+  /** Closes any pending edit group and makes the next change a separate undo step. */
+  const markStep = () => {
+    commitHistory();
+    stepRef.current = true;
+  };
+
+  const undo = useCallback(() => {
+    commitHistory();
+    const h = historyRef.current;
+    const prev = h.past.pop();
+    if (!prev) return;
+    h.future.push(h.stable);
+    h.stable = prev;
+    skipHistoryRef.current = true;
+    setFields(prev);
+    setHistoryCounts({ undo: h.past.length, redo: h.future.length });
+  }, [commitHistory]);
+
+  const redo = useCallback(() => {
+    commitHistory();
+    const h = historyRef.current;
+    const next = h.future.pop();
+    if (!next) return;
+    h.past.push(h.stable);
+    h.stable = next;
+    skipHistoryRef.current = true;
+    setFields(next);
+    setHistoryCounts({ undo: h.past.length, redo: h.future.length });
+  }, [commitHistory]);
+
+  const duplicateField = useCallback(
+    (id: string) => {
+      if (!design) return;
+      const newId = `f${nextId.current++}`;
+      commitHistory();
+      stepRef.current = true;
+      setFields((fs) => {
+        const f = fs.find((x) => x.id === id);
+        if (!f) return fs;
+        const copy = {
+          ...f,
+          id: newId,
+          label: `${f.label} (cópia)`,
+          x: clamp(f.x + 10, 0, design.widthPt - f.w),
+          y: clamp(f.y + 10, 0, design.heightPt - f.h),
+        };
+        return [...fs, copy];
+      });
+      setSelectedId(newId);
+    },
+    [design, commitHistory],
+  );
 
   const addField = (cx: number, cy: number) => {
     if (!design) return;
@@ -254,7 +352,7 @@ export default function Editor() {
     const h = 44;
     const n = nextId.current++;
     const label = n === 1 ? "Nome" : `Campo ${n}`;
-    const field: Field = {
+    const field = withFieldDefaults({
       id: `f${n}`,
       label,
       text: n === 1 ? "Maria da Conceição Machava" : "Texto",
@@ -268,17 +366,32 @@ export default function Editor() {
       minSize: 10,
       color: "#3b2f2f",
       align: "center",
-    };
+    });
+    markStep();
     setFields((fs) => [...fs, field]);
     setSelectedId(field.id);
   };
 
-  // Keyboard: arrows nudge (Shift = 10 pt), Delete removes.
+  // Keyboard: Ctrl+Z / Ctrl+Shift+Z undo/redo, Ctrl+D duplicates, arrows nudge (Shift = 10 pt), Delete removes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!selectedId || !design || dialog) return;
+      if (!design || dialog) return;
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return; // inputs undo their own text
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && (key === "z" || key === "y")) {
+        e.preventDefault();
+        if (key === "y" || e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (!selectedId) return;
+      if (mod && key === "d") {
+        e.preventDefault();
+        duplicateField(selectedId);
+        return;
+      }
       const step = e.shiftKey ? 10 : 1;
       const d: Record<string, [number, number]> = {
         ArrowLeft: [-step, 0],
@@ -298,14 +411,17 @@ export default function Editor() {
         );
       } else if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        removeField(selectedId);
+        commitHistory();
+        stepRef.current = true;
+        setFields((fs) => fs.filter((f) => f.id !== selectedId));
+        setSelectedId(null);
       } else if (e.key === "Escape") {
         setSelectedId(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, design, dialog]);
+  }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory]);
 
   /** Builds the guest list from imported cells and points fields at matching columns. */
   function applyGuests(raw: RawTable, hasHeader: boolean, source: string) {
@@ -317,6 +433,7 @@ export default function Editor() {
     setGuestImport({ raw, hasHeader, source });
     setGuests(list);
     setPreviewIndex(0);
+    markStep();
     setFields((fs) =>
       fs.map((f) => ({
         ...f,
@@ -411,21 +528,37 @@ export default function Editor() {
     if (!d || !design) return;
     const dx = (e.clientX - d.startX) / k;
     const dy = (e.clientY - d.startY) / k;
+    const page = { w: design.widthPt, h: design.heightPt };
+    const others = fields.filter((f) => f.id !== d.id);
+    const threshold = 6 / k; // 6 screen pixels
     if (d.mode === "move") {
-      updateField(d.id, {
-        x: clamp(d.orig.x + dx, 0, design.widthPt - d.orig.w),
-        y: clamp(d.orig.y + dy, 0, design.heightPt - d.orig.h),
-      });
+      let x = clamp(d.orig.x + dx, 0, page.w - d.orig.w);
+      let y = clamp(d.orig.y + dy, 0, page.h - d.orig.h);
+      if (!e.altKey) {
+        const s = snapMove({ x, y, w: d.orig.w, h: d.orig.h }, others, page, threshold);
+        x = clamp(s.x, 0, page.w - d.orig.w);
+        y = clamp(s.y, 0, page.h - d.orig.h);
+        setGuides(s.guides);
+      } else setGuides(null);
+      updateField(d.id, { x, y });
     } else {
-      updateField(d.id, {
-        w: clamp(d.orig.w + dx, MIN_BOX, design.widthPt - d.orig.x),
-        h: clamp(d.orig.h + dy, MIN_BOX, design.heightPt - d.orig.y),
-      });
+      let w = clamp(d.orig.w + dx, MIN_BOX, page.w - d.orig.x);
+      let h = clamp(d.orig.h + dy, MIN_BOX, page.h - d.orig.y);
+      if (!e.altKey) {
+        const s = snapResize({ x: d.orig.x, y: d.orig.y, w, h }, others, page, threshold);
+        w = clamp(s.w, MIN_BOX, page.w - d.orig.x);
+        h = clamp(s.h, MIN_BOX, page.h - d.orig.y);
+        setGuides(s.guides);
+      } else setGuides(null);
+      updateField(d.id, { w, h });
     }
   };
 
   const endDrag = () => {
+    if (!dragRef.current) return;
     dragRef.current = null;
+    setGuides(null);
+    commitHistory(); // the whole drag is one undo step
   };
 
   const showBoxes = compare === "off";
@@ -435,6 +568,28 @@ export default function Editor() {
       <header className="flex items-center gap-3 border-b border-stone-200 bg-white px-5 py-3">
         <h1 className="text-base font-semibold">Pure Invite</h1>
         <span className="text-sm text-stone-500">Design · Campos · Convidados · Gerar</span>
+        {design && (
+          <div className="ml-4 flex gap-1">
+            <button
+              onClick={undo}
+              disabled={historyCounts.undo === 0}
+              title="Desfazer (Ctrl+Z)"
+              aria-label="Desfazer"
+              className="rounded-lg px-2 py-1 text-lg leading-none text-stone-600 hover:bg-stone-100 disabled:opacity-30"
+            >
+              ↶
+            </button>
+            <button
+              onClick={redo}
+              disabled={historyCounts.redo === 0}
+              title="Refazer (Ctrl+Shift+Z)"
+              aria-label="Refazer"
+              className="rounded-lg px-2 py-1 text-lg leading-none text-stone-600 hover:bg-stone-100 disabled:opacity-30"
+            >
+              ↷
+            </button>
+          </div>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {saveState.kind === "saved" && (
             <span className="mr-2 text-xs text-stone-500" title="Guardado automaticamente neste navegador">
@@ -716,13 +871,15 @@ export default function Editor() {
                   if (!L) return null;
                   return (
                     <g key={f.id} fill={f.color}>
-                      {L.glyphs.map((g, i) => (
-                        <path
-                          key={i}
-                          d={g.path.toSVG()}
-                          transform={`translate(${L.positions[i]} ${L.baseline}) scale(${L.scale} ${-L.scale})`}
-                        />
-                      ))}
+                      {L.lines.flatMap((line, li) =>
+                        line.glyphs.map((g, i) => (
+                          <path
+                            key={`${li}-${i}`}
+                            d={g.path.toSVG()}
+                            transform={`translate(${line.positions[i]} ${line.baseline}) scale(${L.scale} ${-L.scale})`}
+                          />
+                        )),
+                      )}
                     </g>
                   );
                 })}
@@ -744,12 +901,21 @@ export default function Editor() {
               {/* Interaction layer */}
               <div className="absolute inset-0 cursor-crosshair" onPointerDown={onPageDown}>
                 {showBoxes &&
+                  guides?.v.map((x) => (
+                    <div key={`v${x}`} data-guide className="pointer-events-none absolute inset-y-0 w-px bg-rose-500" style={{ left: x * k }} />
+                  ))}
+                {showBoxes &&
+                  guides?.h.map((y) => (
+                    <div key={`h${y}`} data-guide className="pointer-events-none absolute inset-x-0 h-px bg-rose-500" style={{ top: y * k }} />
+                  ))}
+                {showBoxes &&
                   fields.map((f) => {
                     const isSel = f.id === selectedId;
                     const over = layouts[f.id]?.overflow;
                     return (
                       <div
                         key={f.id}
+                        data-field={f.id}
                         onPointerDown={(e) => startDrag(e, f, "move")}
                         onPointerMove={onDragMove}
                         onPointerUp={endDrag}
@@ -836,164 +1002,6 @@ export default function Editor() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function FieldPanel({
-  field,
-  layout,
-  columns,
-  onChange,
-  onDelete,
-}: {
-  field: Field;
-  layout?: LineLayout;
-  /** Guest-list columns, or null when no list is loaded. */
-  columns: string[] | null;
-  onChange: (patch: Partial<Field>) => void;
-  onDelete: () => void;
-}) {
-  const input = "w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm";
-  const mmInput = (key: "x" | "y" | "w" | "h", label: string) => (
-    <label className="block text-xs text-stone-600">
-      {label}
-      <input
-        type="number"
-        step="0.5"
-        value={toMm(field[key])}
-        onChange={(e) => {
-          const v = parseFloat(e.target.value);
-          if (!Number.isNaN(v)) onChange({ [key]: Math.max(key === "w" || key === "h" ? MIN_BOX : 0, v * PT_PER_MM) });
-        }}
-        className={`${input} mt-1`}
-      />
-    </label>
-  );
-
-  return (
-    <div className="space-y-4">
-      <label className="block text-xs text-stone-600">
-        Nome do campo
-        <input value={field.label} onChange={(e) => onChange({ label: e.target.value })} className={`${input} mt-1`} />
-      </label>
-
-      {columns && (
-        <label className="block text-xs text-stone-600">
-          Vem da coluna
-          <select
-            value={field.column ?? ""}
-            onChange={(e) => onChange({ column: e.target.value || null })}
-            className={`${input} mt-1 bg-white`}
-          >
-            <option value="">— Texto fixo (igual em todos) —</option>
-            {columns.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {!(columns && field.column) && (
-        <label className="block text-xs text-stone-600">
-          {columns ? "Texto fixo" : "Texto de teste"}
-          <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${input} mt-1`} />
-        </label>
-      )}
-
-      <label className="block text-xs text-stone-600">
-        Tipo de letra
-        <select
-          value={field.fontId}
-          onChange={(e) => onChange({ fontId: e.target.value })}
-          className={`${input} mt-1 bg-white`}
-        >
-          {FONTS.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.label}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block text-xs text-stone-600">
-          Tamanho máx. (pt)
-          <input
-            type="number"
-            min={4}
-            value={field.maxSize}
-            onChange={(e) => onChange({ maxSize: Math.max(4, Number(e.target.value) || 4) })}
-            className={`${input} mt-1`}
-          />
-        </label>
-        <label className="block text-xs text-stone-600">
-          Tamanho mín. (pt)
-          <input
-            type="number"
-            min={4}
-            value={field.minSize}
-            onChange={(e) => onChange({ minSize: Math.max(4, Number(e.target.value) || 4) })}
-            className={`${input} mt-1`}
-          />
-        </label>
-      </div>
-      {layout && (
-        <p className={`text-xs ${layout.overflow ? "text-red-600" : "text-stone-500"}`}>
-          {layout.overflow
-            ? "O texto não cabe nem no tamanho mínimo. Aumente a caixa ou baixe o mínimo."
-            : `Tamanho usado: ${layout.size.toFixed(1)} pt`}
-        </p>
-      )}
-
-      <div className="flex items-end gap-2">
-        <label className="block flex-1 text-xs text-stone-600">
-          Cor
-          <div className="mt-1 flex gap-2">
-            <input
-              type="color"
-              value={field.color}
-              onChange={(e) => onChange({ color: e.target.value })}
-              className="h-9 w-10 rounded border border-stone-300"
-            />
-            <input
-              value={field.color}
-              onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && onChange({ color: e.target.value })}
-              className={input}
-            />
-          </div>
-        </label>
-      </div>
-
-      <div className="text-xs text-stone-600">
-        Alinhamento
-        <div className="mt-1 grid grid-cols-3 overflow-hidden rounded-lg border border-stone-300">
-          {(["left", "center", "right"] as Align[]).map((a) => (
-            <button
-              key={a}
-              onClick={() => onChange({ align: a })}
-              className={`py-1.5 text-sm ${field.align === a ? "bg-stone-900 text-white" : "hover:bg-stone-50"}`}
-            >
-              {a === "left" ? "Esq." : a === "center" ? "Centro" : "Dir."}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        {mmInput("x", "X (mm)")}
-        {mmInput("y", "Y (mm)")}
-        {mmInput("w", "Largura (mm)")}
-        {mmInput("h", "Altura (mm)")}
-      </div>
-
-      <p className="text-xs text-stone-400">Setas movem 1 pt (Shift: 10 pt). Delete apaga o campo.</p>
-
-      <button onClick={onDelete} className="w-full rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-50">
-        Apagar campo
-      </button>
     </div>
   );
 }
