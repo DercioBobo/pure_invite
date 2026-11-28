@@ -386,6 +386,10 @@ export default function Editor() {
         else undo();
         return;
       }
+      if (e.key === "Escape" && compare !== "off") {
+        setCompare("off");
+        return;
+      }
       if (!selectedId) return;
       if (mod && key === "d") {
         e.preventDefault();
@@ -421,7 +425,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory]);
+  }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory, compare]);
 
   /** Builds the guest list from imported cells and points fields at matching columns. */
   function applyGuests(raw: RawTable, hasHeader: boolean, source: string) {
@@ -510,6 +514,7 @@ export default function Editor() {
 
   const onPageDown = (e: ReactPointerEvent) => {
     if (e.target !== e.currentTarget) return;
+    if (compare !== "off") return setCompare("off"); // a click on the page returns to editing
     if (selectedId) return setSelectedId(null);
     const p = pagePoint(e);
     addField(p.x, p.y);
@@ -706,7 +711,10 @@ export default function Editor() {
                 {fields.map((f) => (
                   <li key={f.id}>
                     <button
-                      onClick={() => setSelectedId(f.id)}
+                      onClick={() => {
+                        setSelectedId(f.id);
+                        setCompare("off");
+                      }}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
                         f.id === selectedId ? "bg-rose-50 text-rose-900" : "hover:bg-stone-100"
                       }`}
@@ -944,12 +952,20 @@ export default function Editor() {
           )}
 
           {output && compare !== "off" && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-lg bg-stone-900/85 px-3 py-2 text-xs text-white">
-              {stale
-                ? "O PDF está desatualizado — gere de novo para comparar."
-                : compare === "difference"
-                  ? "Modo diferença: o que coincide fica preto. Um contorno fino é normal (suavização); um texto duplicado ou desviado indica erro."
-                  : "PDF gerado sobreposto a 50%."}
+            <div className="absolute bottom-4 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-3 rounded-lg bg-stone-900/85 px-3 py-2 text-xs text-white">
+              <span>
+                {stale
+                  ? "O PDF está desatualizado — gere de novo para comparar."
+                  : compare === "difference"
+                    ? "Modo diferença: o que coincide fica preto. Um contorno fino é normal (suavização); um texto duplicado ou desviado indica erro."
+                    : "PDF gerado sobreposto a 50%."}
+              </span>
+              <button
+                onClick={() => setCompare("off")}
+                className="shrink-0 rounded-md bg-white px-2.5 py-1 font-medium text-stone-900 hover:bg-stone-200"
+              >
+                Voltar a editar
+              </button>
             </div>
           )}
         </main>

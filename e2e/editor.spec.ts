@@ -91,8 +91,14 @@ test("prefix, uppercase and wrapping", async ({ page }) => {
   const wrapped = await page.getByText(/^Tamanho usado/).textContent();
   expect(parseFloat(wrapped!.match(/[\d.]+/)![0])).toBeGreaterThan(parseFloat(shrunk!.match(/[\d.]+/)![0]));
 
+  // After a test PDF the page shows the comparison; both ways back to editing must work.
   await page.getByRole("button", { name: "PDF de teste" }).click();
-  await page.getByLabel("Comparar com o PDF").selectOption("off");
+  await expect(page.locator("[data-field]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-field]")).toHaveCount(2);
+  await page.getByLabel("Comparar com o PDF").selectOption("difference");
+  await page.getByRole("button", { name: "Voltar a editar" }).click();
+  await expect(page.locator("[data-field]")).toHaveCount(2);
   await page.waitForTimeout(500);
   await page.screenshot({ path: "test-results/step3.png" });
 
