@@ -15,6 +15,8 @@ npm run dev        # http://localhost:3000
 ```bash
 npm test           # unit tests (Vitest): layout, PDF positions, guest import, batch generation
 npm run e2e        # browser tests (Playwright, uses the installed Chrome)
+                   # sign-in tests need SUPABASE_SECRET_KEY in .env.test.local (never commit it):
+                   # npx supabase projects api-keys --reveal  → copy the "secret" key
 npm run test:db    # database security tests against the linked Supabase project (rolled back)
 ```
 

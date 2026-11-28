@@ -21,6 +21,7 @@ import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { clearSaved, loadSaved, saveDesign, saveProject, type GuestImport, type SavedProject } from "@/lib/storage";
 import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
+import AccountMenu from "./AccountMenu";
 import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
 import GenerateDialog from "./GenerateDialog";
 import { GuestTableDialog, PasteDialog } from "./GuestDialogs";
@@ -646,6 +647,8 @@ export default function Editor() {
           >
             Gerar convites{guestCount ? ` (${guestCount})` : ""}
           </button>
+          <span className="mx-1 h-6 w-px bg-stone-200" />
+          <AccountMenu />
         </div>
       </header>
 

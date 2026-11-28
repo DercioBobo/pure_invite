@@ -1,0 +1,13 @@
+<div style="font-family: Arial, Helvetica, sans-serif; max-width: 480px; margin: 0 auto; color: #292524">
+  <h2 style="font-weight: 600">Bem-vindo ao Pure Invite</h2>
+  <p>Confirme o seu email para criar a conta. O link é válido durante 1 hora e só funciona uma vez.</p>
+  <p style="margin: 28px 0">
+    <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email"
+       style="background: #be123c; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600">
+      Confirmar e entrar
+    </a>
+  </p>
+  <p>Ou escreva este código na página onde pediu para entrar:</p>
+  <p style="font-size: 26px; letter-spacing: 6px; font-weight: 700; margin: 8px 0 24px">{{ .Token }}</p>
+  <p style="color: #78716c; font-size: 13px">Se não pediu para criar uma conta, pode ignorar este email.</p>
+</div>
