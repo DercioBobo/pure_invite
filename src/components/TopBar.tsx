@@ -19,9 +19,9 @@ const time = (at: number) => new Date(at).toLocaleTimeString("pt-PT", { hour: "2
 
 export function Wordmark() {
   return (
-    <span className="font-display text-[24px] font-semibold leading-none tracking-tight text-ink">
+    <Link href="/" className="font-display text-[24px] font-semibold leading-none tracking-tight text-ink" title="Página inicial">
       Pure Invite
-    </span>
+    </Link>
   );
 }
 

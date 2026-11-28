@@ -162,7 +162,7 @@ export default function Dashboard({ eventId }: { eventId: string }) {
           <p className={`${ui.hint} mt-2`}>
             {signedIn ? "Este evento não existe ou pertence a outra conta." : "As respostas dos convidados ficam na conta de quem criou o evento."}
           </p>
-          <Link href={signedIn ? "/" : "/entrar"} className={`${ui.primary} mt-6`}>
+          <Link href={signedIn ? "/criar" : "/entrar"} className={`${ui.primary} mt-6`}>
             {signedIn ? "Voltar ao editor" : "Entrar"}
           </Link>
         </div>
@@ -453,7 +453,7 @@ function Shell({ children, actions }: { children: React.ReactNode; actions?: Rea
     <div className="min-h-screen bg-linen text-ink">
       <header className="sticky top-0 z-30 flex h-16 items-center gap-5 border-b border-hairline bg-paper px-5">
         <Wordmark />
-        <Link href="/" className={ui.ghost}>
+        <Link href="/criar" className={ui.ghost}>
           <ArrowLeft size={16} /> Editor
         </Link>
         <span className="font-display text-[22px] font-semibold text-ink/80">Respostas</span>

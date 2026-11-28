@@ -48,12 +48,12 @@ test("sign in with an email link, stay signed in, sign out", async ({ page }) =>
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
 
-  await page.goto("/");
+  await page.goto("/criar");
   await expect(page.getByRole("link", { name: "Entrar" })).toBeVisible();
 
-  // Opening the link signs in and returns to the editor.
+  // Opening the link signs in and goes to the editor.
   await page.goto(`/auth/confirm?token_hash=${await magicTokenHash()}&type=magiclink`);
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/criar$/);
   await expect(page.locator(`[data-account="${email}"]`)).toBeVisible();
 
   // The account got a profile row (created by the database trigger).

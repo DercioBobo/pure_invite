@@ -6,7 +6,7 @@ const OTP_TYPES: EmailOtpType[] = ["email", "magiclink", "signup", "invite", "re
 
 /** Only same-site paths, so the link can't bounce users to another website. */
 function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/criar";
 }
 
 /**

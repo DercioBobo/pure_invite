@@ -13,7 +13,7 @@ export async function openMore(page: Page) {
 
 /** Loads the sample design and adds the first text field where the name goes. */
 export async function startWithSample(page: Page, at = { x: 0.5, y: 0.41 }) {
-  await page.goto("/");
+  await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
   const sheet = page.locator("[data-page]");
   await expect(sheet).toBeVisible();

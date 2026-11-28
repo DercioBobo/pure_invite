@@ -20,7 +20,7 @@ export default function SignInPage({ searchParams }: PageProps<"/entrar">) {
           <FormFromParams searchParams={searchParams} />
         </Suspense>
       </div>
-      <Link href="/" className="mt-5 text-sm text-muted hover:text-ink">
+      <Link href="/criar" className="mt-5 text-sm text-muted hover:text-ink">
         Voltar ao editor
       </Link>
     </main>
