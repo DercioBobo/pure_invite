@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, CloudCheck, CloudOff, FolderOpen, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
+import { Check, CloudCheck, CloudOff, FolderOpen, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Menu, MenuItem, ui } from "./ui";
 import type { SyncStatus } from "./useAccountSync";
 
@@ -104,6 +105,7 @@ export default function TopBar({
   onSignOut: () => void;
 }) {
   const linked = !!userId && !!eventId;
+  const router = useRouter();
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-6 border-b border-hairline bg-paper px-5">
@@ -182,6 +184,9 @@ export default function TopBar({
                   {linked && (
                     <>
                       <p className="truncate px-3 pb-1 pt-0.5 text-xs text-muted">Evento: {eventName}</p>
+                      <MenuItem icon={<ListChecks size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}`))}>
+                        Respostas dos convidados
+                      </MenuItem>
                       <MenuItem icon={<Settings2 size={16} />} onClick={() => (close(), onEventDetails())}>
                         Detalhes do evento
                       </MenuItem>

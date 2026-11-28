@@ -46,3 +46,20 @@ test("sample design → field → pasted guests → ZIP and combined PDF", async
 
   expect(errors).toEqual([]);
 });
+
+test("the Excel template downloads and imports with no extra steps", async ({ page }) => {
+  await startWithSample(page);
+  await goStep(page, "Convidados");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Descarregar modelo Excel/ }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("modelo-convidados.xlsx");
+
+  // Import the same file back: 3 example guests, and the name field picks the "Nome" column.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: /Importar Excel/ }).click();
+  await (await chooser).setFiles(await file.path());
+  await guestCount(page, 3);
+  await page.locator('[data-field="f1"]').click();
+  await expect(page.getByLabel("Vem da coluna")).toHaveValue("Nome");
+});

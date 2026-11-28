@@ -29,6 +29,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Download,
+  ListChecks,
   FileDown,
   FileSpreadsheet,
   FileText,
@@ -46,6 +48,7 @@ import {
 import TopBar, { STEPS, Wordmark, type Step } from "./TopBar";
 import { ui } from "./ui";
 import Welcome from "./Welcome";
+import { downloadBytes, guestTemplateWorkbook, XLSX_MIME } from "@/lib/template";
 import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
 import { useAccountSync } from "./useAccountSync";
 import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
@@ -911,12 +914,22 @@ export default function Editor() {
                           <span className={`${ui.hint} block`}>Copie do Excel ou do Google Sheets, ou escreva um nome por linha.</span>
                         </span>
                       </button>
+                      <button
+                        onClick={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)}
+                        className="flex w-full items-start gap-3 rounded-2xl p-4 text-left transition-colors hover:bg-linen/60"
+                      >
+                        <Download size={20} className="mt-0.5 shrink-0 text-muted" />
+                        <span>
+                          <span className="block text-sm font-semibold">Descarregar modelo Excel</span>
+                          <span className={`${ui.hint} block`}>Uma lista pronta a preencher, com exemplos e instruções.</span>
+                        </span>
+                      </button>
                     </div>
                   ) : (
                     <>
                       <div className="rounded-2xl border border-hairline bg-white p-4" data-guest-count={guestCount}>
                         <p className="flex items-baseline gap-2">
-                          <span className="font-display text-[40px] font-semibold leading-none text-wine">{guestCount}</span>
+                          <span className="font-display text-[40px] font-semibold leading-none text-wine [font-variant-numeric:lining-nums]">{guestCount}</span>
                           <span className="text-sm font-medium">{guestCount === 1 ? "convidado" : "convidados"}</span>
                         </p>
                         <p className="mt-1 truncate text-xs text-muted">{guestImport?.source ?? "Da conta"}</p>
@@ -953,6 +966,12 @@ export default function Editor() {
                           Colar lista
                         </button>
                       </div>
+                      <button
+                        onClick={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)}
+                        className={`${ui.ghost} w-full text-[13px]`}
+                      >
+                        <Download size={14} /> Descarregar modelo Excel
+                      </button>
                       {fields.length > 0 && !fields.some((f) => f.column && f.column !== LINK_COLUMN) && (
                         <p className="rounded-2xl bg-wine-soft p-3 text-[13px] text-wine">
                           Nenhum texto usa a lista ainda. Selecione o texto do nome e escolha a coluna em «Vem da coluna».
@@ -1013,6 +1032,11 @@ export default function Editor() {
                       </span>
                       <ChevronRight size={16} className="text-muted" />
                     </button>
+                  )}
+                  {account.userId && eventId && (
+                    <a href={`/evento/${eventId}`} className={`${ui.secondary} w-full`}>
+                      <ListChecks size={16} /> Ver respostas
+                    </a>
                   )}
 
                   <button onClick={generate} disabled={!fontsReady || busy} className={`${ui.secondary} w-full`} title="Cria o PDF do convidado que está a ver e compara-o com o ecrã">
