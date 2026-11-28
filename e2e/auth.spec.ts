@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
+import { signOut } from "./helpers";
 
 // Reads KEY=value lines from the local env files (test-only secret lives in .env.test.local).
 function env(): Record<string, string> {
@@ -63,7 +64,7 @@ test("sign in with an email link, stay signed in, sign out", async ({ page }) =>
   await page.reload();
   await expect(page.locator(`[data-account="${email}"]`)).toBeVisible();
 
-  await page.getByRole("button", { name: "Sair" }).click();
+  await signOut(page);
   await expect(page.getByRole("link", { name: "Entrar" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("link", { name: "Entrar" })).toBeVisible();
@@ -75,7 +76,7 @@ test("a used or expired link explains what happened", async ({ page }) => {
   const tokenHash = await magicTokenHash();
   await page.goto(`/auth/confirm?token_hash=${tokenHash}&type=magiclink`);
   await expect(page.locator(`[data-account="${email}"]`)).toBeVisible();
-  await page.getByRole("button", { name: "Sair" }).click();
+  await signOut(page);
   await expect(page.getByRole("link", { name: "Entrar" })).toBeVisible();
 
   await page.goto(`/auth/confirm?token_hash=${tokenHash}&type=magiclink`); // second use

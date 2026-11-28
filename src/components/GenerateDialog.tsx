@@ -138,12 +138,12 @@ export default function GenerateDialog({
   const running = status.phase === "running";
   const radio = (value: BatchOptions["format"], title: string, hint: string) => (
     <label
-      className={`flex cursor-pointer gap-3 rounded-lg border p-3 ${format === value ? "border-rose-600 bg-rose-50" : "border-stone-300"}`}
+      className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${format === value ? "border-wine bg-wine-soft" : "border-hairline"}`}
     >
       <input type="radio" checked={format === value} onChange={() => setFormat(value)} disabled={running} />
       <span>
         <span className="block text-sm font-medium">{title}</span>
-        <span className="block text-xs text-stone-500">{hint}</span>
+        <span className="block text-xs text-muted">{hint}</span>
       </span>
     </label>
   );
@@ -200,7 +200,7 @@ export default function GenerateDialog({
 
         {format === "zip" && (
           <div>
-            <label className="block text-xs text-stone-600" htmlFor="pattern">
+            <label className="block text-xs text-muted" htmlFor="pattern">
               Nome dos ficheiros
             </label>
             <input
@@ -208,7 +208,7 @@ export default function GenerateDialog({
               value={pattern}
               disabled={running}
               onChange={(e) => setPattern(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-sm"
+              className="mt-1 w-full rounded-xl border border-hairline px-2.5 py-1.5 font-mono text-sm"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
               {[...guests.columns, "n"].map((c) => (
@@ -216,25 +216,25 @@ export default function GenerateDialog({
                   key={c}
                   disabled={running}
                   onClick={() => setPattern((p) => `${p}${p && !p.endsWith(" ") ? " " : ""}{${c}}`)}
-                  className="rounded-md bg-stone-100 px-2 py-0.5 text-xs text-stone-700 hover:bg-stone-200"
+                  className="rounded-md bg-linen px-2 py-0.5 text-xs text-ink/80 hover:bg-linen"
                 >
                   {c === "n" ? "nº" : c}
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 truncate text-xs text-stone-500">Exemplo: {examples.join(", ")}</p>
+            <p className="mt-1.5 truncate text-xs text-muted">Exemplo: {examples.join(", ")}</p>
           </div>
         )}
 
         {status.phase === "running" && (
           <div>
-            <div className="h-2 overflow-hidden rounded-full bg-stone-200">
+            <div className="h-2 overflow-hidden rounded-full bg-linen">
               <div
-                className="h-full bg-rose-600 transition-[width]"
+                className="h-full bg-wine transition-[width]"
                 style={{ width: `${(status.done / status.total) * 100}%` }}
               />
             </div>
-            <p className="mt-1 text-sm text-stone-600">
+            <p className="mt-1 text-sm text-muted">
               A gerar… {status.done} de {status.total}
             </p>
           </div>
@@ -247,7 +247,7 @@ export default function GenerateDialog({
             </a>
           </p>
         )}
-        {status.phase === "error" && <p className="text-sm text-red-700">{status.message}</p>}
+        {status.phase === "error" && <p className="text-sm text-danger">{status.message}</p>}
       </div>
     </Modal>
   );

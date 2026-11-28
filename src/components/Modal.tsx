@@ -1,15 +1,19 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
+import { ui } from "./ui";
 
 export default function Modal({
   title,
+  description,
   onClose,
   children,
   footer,
   wide = false,
 }: {
   title: string;
+  description?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -22,29 +26,29 @@ export default function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}
-        className={`flex max-h-[90vh] w-full flex-col rounded-xl bg-white shadow-xl ${wide ? "max-w-5xl" : "max-w-lg"}`}
+        className={`flex max-h-[90vh] w-full flex-col rounded-3xl bg-paper shadow-float ${wide ? "max-w-5xl" : "max-w-lg"}`}
       >
-        <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3">
-          <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} className="rounded-md px-2 py-1 text-stone-500 hover:bg-stone-100" aria-label="Fechar">
-            ✕
+        <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-5">
+          <div>
+            <h2 className="font-display text-[26px] font-semibold leading-tight">{title}</h2>
+            {description && <p className={`${ui.hint} mt-1`}>{description}</p>}
+          </div>
+          <button onClick={onClose} className={ui.icon} aria-label="Fechar">
+            <X size={18} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-stone-200 px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-auto px-6 py-4">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-hairline px-6 py-4">{footer}</div>}
       </div>
     </div>
   );
 }
 
-export const btn = {
-  primary: "rounded-lg bg-rose-700 px-4 py-1.5 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-40",
-  secondary: "rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-stone-50 disabled:opacity-40",
-  ghost: "rounded-lg px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-100 disabled:opacity-40",
-};
+/** Kept for the dialogs: same styles as the rest of the app. */
+export const btn = { primary: ui.primary, secondary: ui.secondary, ghost: ui.ghost };

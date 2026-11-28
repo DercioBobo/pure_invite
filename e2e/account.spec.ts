@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import jsQR from "jsqr";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { existsSync, readFileSync } from "node:fs";
+import { goStep, guestCount as expectGuestCount, pasteGuests } from "./helpers";
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -70,12 +71,11 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   const box = (await sheet.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.41);
 
-  await page.getByRole("button", { name: "Colar lista" }).click();
-  await page.getByRole("dialog").locator("textarea").fill("Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\nMaria da Conceição\t2\n");
-  await page.getByRole("dialog").getByRole("button", { name: "Importar", exact: true }).click();
-  await expect(page.getByText("3 convidados")).toBeVisible();
+  await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\nMaria da Conceição\t2\n");
+  await expectGuestCount(page, 3);
 
-  await page.getByRole("button", { name: "+ QR code" }).click();
+  await goStep(page, "Textos");
+  await page.getByRole("button", { name: "QR code", exact: true }).click();
   await expect(page.locator("[data-qr]")).toHaveCount(1);
 
   // Save to the account.
@@ -93,6 +93,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   expect(files?.map((f) => f.name)).toEqual(["design.pdf"]);
 
   // Generate: every PDF gets its own working link.
+  await goStep(page, "Gerar");
   await page.getByRole("button", { name: "Gerar convites (3)" }).click();
   const dialog = page.getByRole("dialog");
   const download = page.waitForEvent("download");
@@ -112,7 +113,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   expect(inviteCount).toBe(3);
 
   // The QR code printed in the PDF decodes to the previewed guest's link.
-  await page.getByRole("button", { name: "PDF de teste" }).click();
+  await page.getByRole("button", { name: "Verificar a impressão" }).click();
   await page.waitForTimeout(1500);
   const pixels = await page.locator("[data-output]").evaluate((c: HTMLCanvasElement) => {
     const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
@@ -131,6 +132,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await guestPage.close();
 
   // Edits sync: remove a guest in the editor, the account follows.
+  await goStep(page, "Convidados");
   await page.getByRole("button", { name: "Ver / editar lista" }).click();
   await page.getByRole("button", { name: "Apagar linha 3", includeHidden: true }).click({ force: true });
   await page.getByRole("button", { name: "Concluído" }).click();
@@ -144,14 +146,16 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   expect(still?.guest?.name).toBe("Ana Machava");
 
   // Start over in this browser, then reopen the event from the account.
+  await goStep(page, "Design");
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Começar de novo" }).click();
   await expect(page.getByText("Arraste para aqui o seu convite")).toBeVisible();
   await page.getByRole("button", { name: "Abrir evento da conta" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /exemplo/ }).click();
   await expect(page.locator("[data-page]")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("2 convidados")).toBeVisible();
   await expect(page.locator("[data-qr]")).toHaveCount(1);
+  await goStep(page, "Convidados");
+  await expectGuestCount(page, 2);
   await expect(page.locator('[data-sync-status="synced"]')).toBeVisible();
 
   expect(errors).toEqual([]);

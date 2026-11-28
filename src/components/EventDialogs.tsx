@@ -16,7 +16,7 @@ const TYPES: [string, string][] = [
   ["other", "Outro"],
 ];
 
-const input = "mt-1 w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm";
+const input = "mt-1 w-full rounded-xl border border-hairline px-2.5 py-1.5 text-sm";
 
 /** Name, date, venue, deadline and RSVP options of the event in the account. */
 export function EventDetailsDialog({
@@ -81,16 +81,16 @@ export function EventDetailsDialog({
       }
     >
       {!d ? (
-        <p className="text-sm text-stone-500">{error ?? "A carregar…"}</p>
+        <p className="text-sm text-muted">{error ?? "A carregar…"}</p>
       ) : (
         <div className="space-y-4">
-          <p className="text-xs text-stone-500">Aparecem na página onde os convidados respondem.</p>
-          <label className="block text-xs text-stone-600">
+          <p className="text-xs text-muted">Aparecem na página onde os convidados respondem.</p>
+          <label className="block text-xs text-muted">
             Nome do evento
             <input value={d.name} onChange={(e) => set({ name: e.target.value })} className={input} maxLength={200} />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs text-stone-600">
+            <label className="block text-xs text-muted">
               Tipo
               <select value={d.type} onChange={(e) => set({ type: e.target.value })} className={`${input} bg-white`}>
                 {TYPES.map(([v, l]) => (
@@ -100,7 +100,7 @@ export function EventDetailsDialog({
                 ))}
               </select>
             </label>
-            <label className="block text-xs text-stone-600">
+            <label className="block text-xs text-muted">
               Data e hora (Maputo)
               <input
                 type="datetime-local"
@@ -110,7 +110,7 @@ export function EventDetailsDialog({
               />
             </label>
           </div>
-          <label className="block text-xs text-stone-600">
+          <label className="block text-xs text-muted">
             Local
             <input
               value={d.venue_name ?? ""}
@@ -120,11 +120,11 @@ export function EventDetailsDialog({
               maxLength={200}
             />
           </label>
-          <label className="block text-xs text-stone-600">
+          <label className="block text-xs text-muted">
             Morada
             <input value={d.venue_address ?? ""} onChange={(e) => set({ venue_address: e.target.value })} className={input} maxLength={500} />
           </label>
-          <label className="block text-xs text-stone-600">
+          <label className="block text-xs text-muted">
             Link do mapa (Google Maps ou OpenStreetMap)
             <input
               value={d.map_url ?? ""}
@@ -132,11 +132,11 @@ export function EventDetailsDialog({
               onChange={(e) => set({ map_url: e.target.value })}
               className={`${input} ${mapOk ? "" : "border-red-400"}`}
             />
-            {!mapOk && <span className="text-red-600">O link tem de começar por https://</span>}
+            {!mapOk && <span className="text-danger">O link tem de começar por https://</span>}
           </label>
 
-          <div className="space-y-2 rounded-lg bg-stone-50 p-3">
-            <label className="block text-xs text-stone-600">
+          <div className="space-y-2 rounded-lg bg-linen/60 p-3">
+            <label className="block text-xs text-muted">
               Responder até (inclusive)
               <input
                 type="date"
@@ -154,7 +154,7 @@ export function EventDetailsDialog({
               Convidados podem trazer acompanhantes
             </label>
             {d.settings.allow_companions && (
-              <label className="ml-6 block text-xs text-stone-600">
+              <label className="ml-6 block text-xs text-muted">
                 Máximo por convite
                 <input
                   type="number"
@@ -175,7 +175,7 @@ export function EventDetailsDialog({
               Deixar uma mensagem aos anfitriões
             </label>
           </div>
-          {error && <p className="text-sm text-red-700">{error}</p>}
+          {error && <p className="text-sm text-danger">{error}</p>}
         </div>
       )}
     </Modal>
@@ -201,22 +201,22 @@ export function OpenEventDialog({
 
   return (
     <Modal title="Abrir evento da conta" onClose={onClose}>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      {!events && !error && <p className="text-sm text-stone-500">A carregar…</p>}
-      {events?.length === 0 && <p className="text-sm text-stone-500">Ainda não tem eventos guardados na conta.</p>}
-      <ul className="divide-y divide-stone-100">
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {!events && !error && <p className="text-sm text-muted">A carregar…</p>}
+      {events?.length === 0 && <p className="text-sm text-muted">Ainda não tem eventos guardados na conta.</p>}
+      <ul className="divide-y divide-hairline">
         {events?.map((ev) => (
           <li key={ev.id}>
             <button
               onClick={() => onOpen(ev.id)}
               disabled={ev.id === currentEventId}
-              className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-stone-50 disabled:opacity-50"
+              className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-linen/60 disabled:opacity-50"
             >
               <span>
                 <span className="block font-medium">{ev.name}</span>
-                <span className="block text-xs text-stone-500">{ev.starts_at ? formatEventDate(ev.starts_at) : "Sem data"}</span>
+                <span className="block text-xs text-muted">{ev.starts_at ? formatEventDate(ev.starts_at) : "Sem data"}</span>
               </span>
-              <span className="text-xs text-stone-400">{ev.id === currentEventId ? "aberto" : "abrir"}</span>
+              <span className="text-xs text-muted/70">{ev.id === currentEventId ? "aberto" : "abrir"}</span>
             </button>
           </li>
         ))}

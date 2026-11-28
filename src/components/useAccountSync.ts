@@ -30,6 +30,7 @@ const EMPTY_GUESTS: GuestList = { columns: [], rows: [], ids: [] };
  */
 export function useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf }: Input) {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [email, setEmail] = useState<string | null>(null);
   const [status, setStatus] = useState<SyncStatus>({ kind: "idle" });
 
   // What the account already has, to send only what changed.
@@ -45,8 +46,14 @@ export function useAccountSync({ restored, eventId, setEventId, design, fields, 
 
   useEffect(() => {
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_e, session) => setUserId(session?.user.id ?? null));
+    supabase.auth.getUser().then(({ data }) => {
+      setUserId(data.user?.id ?? null);
+      setEmail(data.user?.email ?? null);
+    });
+    const { data } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUserId(session?.user.id ?? null);
+      setEmail(session?.user.email ?? null);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -123,5 +130,7 @@ export function useAccountSync({ restored, eventId, setEventId, design, fields, 
     return fetchLinkTokens(id);
   }, [syncNow]);
 
-  return { userId, status, syncNow, saveToAccount, markSynced, getLinkTokens };
+  const signOut = useCallback(() => createClient().auth.signOut(), []);
+
+  return { userId, email, status, syncNow, saveToAccount, markSynced, getLinkTokens, signOut };
 }

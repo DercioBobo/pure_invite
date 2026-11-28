@@ -1,22 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-
-async function start(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
-  const sheet = page.locator("[data-page]");
-  const box = (await sheet.boundingBox())!;
-  // Off-centre on purpose, so snapping has work to do.
-  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.41);
-  await expect(page.getByLabel("Nome do campo")).toHaveValue("Nome");
-  return { sheet, box };
-}
+import { goStep, openMore, pasteGuests, startWithSample } from "./helpers";
 
 const num = async (page: Page, label: string) => parseFloat(await page.getByLabel(label).inputValue());
 
 test("undo/redo, duplicate and snapping", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const { box } = await start(page);
+  // Off-centre on purpose, so snapping has work to do.
+  const { box } = await startWithSample(page, { x: 0.4, y: 0.41 });
+  await openMore(page);
 
   // Undo / redo a position change.
   const x0 = await num(page, "X (mm)");
@@ -38,16 +30,15 @@ test("undo/redo, duplicate and snapping", async ({ page }) => {
   // Drag the field so its centre passes near the page centre: a guide appears and it snaps.
   const field = page.locator('[data-field="f1"]');
   const fb = (await field.boundingBox())!;
-  const grabX = fb.x + fb.width / 2;
   const grabY = fb.y + fb.height / 2;
-  await page.mouse.move(grabX, grabY);
+  await page.mouse.move(fb.x + fb.width / 2, grabY);
   await page.mouse.down();
-  const targetX = box.x + box.width / 2 + 3; // 3 px off centre
-  await page.mouse.move(targetX, grabY + 40, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2 + 3, grabY + 40, { steps: 8 }); // 3 px off centre
   await expect(page.locator("[data-guide]").first()).toBeVisible();
   await page.mouse.up();
   await expect(page.locator("[data-guide]")).toHaveCount(0);
 
+  await openMore(page);
   const x = await num(page, "X (mm)");
   const w = await num(page, "Largura (mm)");
   expect(Math.abs(x + w / 2 - 74)).toBeLessThan(0.15); // A5 is 148 mm wide
@@ -59,44 +50,46 @@ test("undo/redo, duplicate and snapping", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("prefix, uppercase and wrapping", async ({ page }) => {
+test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const { box } = await start(page);
+  const { box } = await startWithSample(page);
+  await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nMaria da Conceição Fernandes Machava Mondlane\t12\n");
 
-  await page.getByRole("button", { name: "Colar lista" }).click();
-  await page
-    .getByRole("dialog")
-    .locator("textarea")
-    .fill("Nome\tMesa\nAna Machava\t4\nMaria da Conceição Fernandes Machava Mondlane\t12\n");
-  await page.getByRole("dialog").getByRole("button", { name: "Importar", exact: true }).click();
-
-  // A second field for the table number: "MESA 4".
+  // Outside the Textos step a click on the invitation does not add a text.
   await page.keyboard.press("Escape");
+  await page.mouse.click(box.x + 10, box.y + 10);
+  await expect(page.locator("[data-field]")).toHaveCount(1);
+
+  // A second field for the table number: "MESA 12".
+  await goStep(page, "Textos");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.83);
-  await page.getByLabel("Nome do campo").fill("Mesa");
   await page.getByLabel("Vem da coluna").selectOption("Mesa");
   await page.getByLabel("Antes do valor").fill("Mesa ");
-  await page.getByLabel("MAIÚSCULAS").check();
-  await page.getByLabel("Tipo de letra").selectOption("prata");
-  await expect(page.getByText(/^Tamanho usado/)).toBeVisible();
+  await page.getByLabel("Maiúsculas").check();
+  await page.getByRole("radio", { name: "Prata" }).click();
+  await expect(page.getByRole("radio", { name: "Prata" })).toHaveAttribute("aria-checked", "true");
 
   // Long name on two lines instead of shrinking.
   await page.locator('[data-field="f1"]').click();
   await page.getByRole("button", { name: "mais longo" }).click();
-  const shrunk = await page.getByText(/^Tamanho usado/).textContent();
-  await page.getByLabel("Quando o texto é comprido").selectOption("wrap");
+  const shrunkText = await page.getByText(/^Reduzido para/).textContent();
+  const shrunk = parseFloat(shrunkText!.match(/[\d.]+/)![0]);
+  await page.getByRole("button", { name: "Mais linhas" }).click();
+  await openMore(page);
   await page.getByLabel("Altura (mm)").fill("24");
-  await expect(page.getByText(/· 2 linhas/)).toBeVisible();
-  const wrapped = await page.getByText(/^Tamanho usado/).textContent();
-  expect(parseFloat(wrapped!.match(/[\d.]+/)![0])).toBeGreaterThan(parseFloat(shrunk!.match(/[\d.]+/)![0]));
+  await expect(page.getByText(/2 linhas/)).toBeVisible();
+  const hint = (await page.getByText(/2 linhas/).textContent())!;
+  const wrapped = /Reduzido para ([\d.]+)/.exec(hint)?.[1];
+  expect(wrapped ? parseFloat(wrapped) : 30).toBeGreaterThan(shrunk);
 
-  // After a test PDF the page shows the comparison; both ways back to editing must work.
-  await page.getByRole("button", { name: "PDF de teste" }).click();
+  // After a print check the page shows the comparison; both ways back to editing work.
+  await goStep(page, "Gerar");
+  await page.getByRole("button", { name: "Verificar a impressão" }).click();
   await expect(page.locator("[data-field]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-field]")).toHaveCount(2);
-  await page.getByLabel("Comparar com o PDF").selectOption("difference");
+  await page.getByRole("button", { name: "Verificar a impressão" }).click();
   await page.getByRole("button", { name: "Voltar a editar" }).click();
   await expect(page.locator("[data-field]")).toHaveCount(2);
   await page.waitForTimeout(500);

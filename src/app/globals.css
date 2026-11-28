@@ -1,26 +1,88 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Pure Invite design tokens: warm, elegant, the invitation is the hero. */
+@theme {
+  --color-linen: #efeae6; /* the desk behind the invitation */
+  --color-paper: #fffdfb; /* panels */
+  --color-ink: #2b2126; /* text: warm plum-black */
+  --color-muted: #7c7075; /* secondary text */
+  --color-hairline: #e7e0dc; /* borders */
+  --color-wine: #7b2142; /* the one accent */
+  --color-wine-deep: #5e1832;
+  --color-wine-soft: #f6e9ed;
+  --color-danger: #9b1c1c;
+
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, serif;
+
+  /* A sheet of card stock lying on the desk. */
+  --shadow-paper: 0 1px 1px rgb(60 30 40 / 0.05), 0 10px 24px -8px rgb(60 30 40 / 0.18),
+    0 34px 70px -24px rgb(60 30 40 / 0.28);
+  --shadow-float: 0 1px 2px rgb(43 33 38 / 0.06), 0 8px 24px -10px rgb(43 33 38 / 0.22);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color: var(--color-ink);
+  background: var(--color-paper);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-wine);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-wine);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-wine-soft);
+}
+
+/* Invitation fonts, so the font picker can show each one in its own style. */
+@font-face {
+  font-family: "PI Great Vibes";
+  src: url("/fonts/GreatVibes-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Parisienne";
+  src: url("/fonts/Parisienne-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Prata";
+  src: url("/fonts/Prata-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Lato";
+  src: url("/fonts/Lato-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Lato Bold";
+  src: url("/fonts/Lato-Bold.ttf") format("truetype");
+  font-display: swap;
+}
+
+/* The settings panel slides in when a field is selected. */
+@keyframes pi-slide-in {
+  from {
+    transform: translateX(12px);
+    opacity: 0;
+  }
+}
+.pi-slide-in {
+  animation: pi-slide-in 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pi-slide-in {
+    animation: none;
+  }
 }

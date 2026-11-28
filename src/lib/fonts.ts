@@ -3,11 +3,11 @@ import type { LoadedFont } from "./types";
 
 /** Open-licence fonts (SIL OFL, from Google Fonts) with full Portuguese coverage. */
 export const FONTS = [
-  { id: "great-vibes", label: "Great Vibes (manuscrita)", file: "GreatVibes-Regular.ttf" },
-  { id: "parisienne", label: "Parisienne (manuscrita)", file: "Parisienne-Regular.ttf" },
-  { id: "prata", label: "Prata (serifa)", file: "Prata-Regular.ttf" },
-  { id: "lato", label: "Lato", file: "Lato-Regular.ttf" },
-  { id: "lato-bold", label: "Lato Bold", file: "Lato-Bold.ttf" },
+  { id: "great-vibes", label: "Great Vibes", kind: "Manuscrita", file: "GreatVibes-Regular.ttf", css: "PI Great Vibes" },
+  { id: "parisienne", label: "Parisienne", kind: "Manuscrita", file: "Parisienne-Regular.ttf", css: "PI Parisienne" },
+  { id: "prata", label: "Prata", kind: "Clássica", file: "Prata-Regular.ttf", css: "PI Prata" },
+  { id: "lato", label: "Lato", kind: "Moderna", file: "Lato-Regular.ttf", css: "PI Lato" },
+  { id: "lato-bold", label: "Lato Bold", kind: "Moderna", file: "Lato-Bold.ttf", css: "PI Lato Bold" },
 ] as const;
 
 export const DEFAULT_FONT_ID = "great-vibes";

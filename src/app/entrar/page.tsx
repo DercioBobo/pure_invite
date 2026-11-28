@@ -7,19 +7,22 @@ export const metadata: Metadata = { title: "Entrar · Pure Invite" };
 
 export default function SignInPage({ searchParams }: PageProps<"/entrar">) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-stone-100 p-4 text-stone-900">
-      <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-sm">
-        <Link href="/" className="text-sm text-stone-500 hover:text-stone-800">
-          ← Voltar ao editor
-        </Link>
-        <h1 className="mt-4 text-xl font-semibold">Entrar no Pure Invite</h1>
-        <p className="mt-1 text-sm text-stone-600">
-          Sem palavra-passe: enviamos um link para o seu email. A conta é criada na primeira vez.
+    <main className="flex min-h-screen flex-col items-center justify-center bg-linen p-4 text-ink">
+      <Link href="/" className="font-display text-[26px] font-semibold">
+        Pure Invite
+      </Link>
+      <div className="mt-6 w-full max-w-sm rounded-3xl bg-paper p-7 shadow-paper">
+        <h1 className="font-display text-[30px] font-semibold leading-tight">Entrar</h1>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-muted">
+          Sem palavra-passe: enviamos um link para o seu email. Na primeira vez, a conta é criada.
         </p>
         <Suspense fallback={<SignInForm />}>
           <FormFromParams searchParams={searchParams} />
         </Suspense>
       </div>
+      <Link href="/" className="mt-5 text-sm text-muted hover:text-ink">
+        Voltar ao editor
+      </Link>
     </main>
   );
 }

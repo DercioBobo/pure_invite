@@ -23,8 +23,29 @@ import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
 import { loadEventDetails, openEvent } from "@/lib/sync";
 import { clearSaved, loadSaved, saveDesign, saveProject, type GuestImport, type SavedProject } from "@/lib/storage";
 import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
-import AccountMenu from "./AccountMenu";
-import AccountPanel from "./AccountPanel";
+import {
+  CalendarHeart,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardPaste,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  LoaderCircle,
+  MousePointerClick,
+  QrCode,
+  ScanEye,
+  Sparkles,
+  TableProperties,
+  Type,
+  Upload,
+  UploadCloud,
+  X,
+} from "lucide-react";
+import TopBar, { STEPS, Wordmark, type Step } from "./TopBar";
+import { ui } from "./ui";
+import Welcome from "./Welcome";
 import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
 import { useAccountSync } from "./useAccountSync";
 import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
@@ -84,6 +105,8 @@ export default function Editor() {
   const [eventName, setEventName] = useState<string | null>(null);
   /** Personal link token per guest id, once fetched from the server. */
   const [linkTokens, setLinkTokens] = useState<Record<string, string>>({});
+  const [step, setStep] = useState<Step>("design");
+  const [mobileOk, setMobileOk] = useState(false);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLCanvasElement>(null);
@@ -148,6 +171,7 @@ export default function Editor() {
           setGuestImport(project.guestImport);
           setPreviewIndex(project.previewIndex);
           nextId.current = 1 + Math.max(0, ...project.fields.map((f) => Number(f.id.slice(1)) || 0));
+          setStep(!savedDesign ? "design" : project.guests ? "guests" : "fields");
           if (savedDesign || project.fields.length || project.guests) {
             setSaveState({ kind: "saved", at: project.savedAt });
             setNotice({ kind: "info", text: `Recuperámos o seu trabalho (guardado ${formatSavedAt(project.savedAt)}).` });
@@ -231,6 +255,7 @@ export default function Editor() {
     setEventId(null);
     setEventName(null);
     setLinkTokens({});
+    setStep("design");
   }
 
   // Fit the page to the available space.
@@ -313,6 +338,7 @@ export default function Editor() {
       setLinkTokens({});
       setEventId(id);
       setEventName(details.name);
+      setStep("generate");
       account.markSynced(id, r.design, r.fields, r.guests);
       setNotice({ kind: "info", text: `Evento “${details.name}” aberto.` });
     } catch (e) {
@@ -341,6 +367,12 @@ export default function Editor() {
       return { ...r, [LINK_COLUMN]: t ? `${origin()}/r/${t}` : "" };
     });
   }
+
+  const addTextField = () => {
+    if (!design) return;
+    addField(design.widthPt / 2, design.heightPt * 0.45);
+    setCompare("off");
+  };
 
   const addQrField = () => {
     if (!design) return;
@@ -550,6 +582,7 @@ export default function Editor() {
     }
     setGuestImport({ raw, hasHeader, source });
     setGuests(list);
+    setStep("guests");
     setPreviewIndex(0);
     markStep();
     setFields((fs) =>
@@ -584,6 +617,7 @@ export default function Editor() {
     try {
       const d = await loadDesign(file);
       setDesign(d);
+      setStep("fields");
       setOutput(null);
       setCompare("off");
       if (d.pageCount > 1) setNotice({ kind: "info", text: `O PDF tem ${d.pageCount} páginas; está a usar a primeira.` });
@@ -597,6 +631,7 @@ export default function Editor() {
     try {
       const bytes = await makeSamplePdf(fonts);
       setDesign(await designFromPdfBytes(bytes, "exemplo.pdf"));
+      setStep("fields");
       setOutput(null);
       setCompare("off");
     } catch (e) {
@@ -630,6 +665,7 @@ export default function Editor() {
     if (e.target !== e.currentTarget) return;
     if (compare !== "off") return setCompare("off"); // a click on the page returns to editing
     if (selectedId) return setSelectedId(null);
+    if (step !== "fields") return; // only the Textos step adds a text where you click
     const p = pagePoint(e);
     addField(p.x, p.y);
   };
@@ -681,254 +717,343 @@ export default function Editor() {
   };
 
   const showBoxes = compare === "off";
+  const stepDone: Record<Step, boolean> = {
+    design: !!design,
+    fields: fields.length > 0,
+    guests: guestCount > 0,
+    generate: false,
+  };
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const nextStep = STEPS[stepIndex + 1]?.id;
+  const selectedSample = selected ? (selected.kind === "qr" ? "" : fieldValue(selected, viewRow)) : "";
+
+  const panelTitle: Record<Step, [string, string]> = {
+    design: ["O seu design", "O convite onde vamos escrever os nomes."],
+    fields: ["Textos no convite", "Clique no convite para pôr um texto onde quiser."],
+    guests: ["Convidados", "Cada linha da lista é um convite."],
+    generate: ["Gerar convites", "Verifique e crie um PDF para cada convidado."],
+  };
 
   return (
-    <div className="flex h-screen flex-col bg-stone-100 text-stone-900">
-      <header className="flex items-center gap-3 border-b border-stone-200 bg-white px-5 py-3">
-        <h1 className="text-base font-semibold">Pure Invite</h1>
-        <span className="text-sm text-stone-500">Design · Campos · Convidados · Gerar</span>
-        {design && (
-          <div className="ml-4 flex gap-1">
-            <button
-              onClick={undo}
-              disabled={historyCounts.undo === 0}
-              title="Desfazer (Ctrl+Z)"
-              aria-label="Desfazer"
-              className="rounded-lg px-2 py-1 text-lg leading-none text-stone-600 hover:bg-stone-100 disabled:opacity-30"
-            >
-              ↶
-            </button>
-            <button
-              onClick={redo}
-              disabled={historyCounts.redo === 0}
-              title="Refazer (Ctrl+Shift+Z)"
-              aria-label="Refazer"
-              className="rounded-lg px-2 py-1 text-lg leading-none text-stone-600 hover:bg-stone-100 disabled:opacity-30"
-            >
-              ↷
-            </button>
-          </div>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          {saveState.kind === "saved" && (
-            <span className="mr-2 text-xs text-stone-500" title="Guardado automaticamente neste navegador">
-              Guardado {formatSavedAt(saveState.at)}
-            </span>
-          )}
-          {saveState.kind === "error" && (
-            <span className="mr-2 text-xs font-medium text-red-700" title="O navegador recusou guardar (espaço cheio ou janela privada?)">
-              Não foi possível guardar
-            </span>
-          )}
-          {output && (
-            <>
-              <label className="text-sm text-stone-600" htmlFor="compare">
-                Comparar com o PDF
-              </label>
-              <select
-                id="compare"
-                value={compare}
-                onChange={(e) => setCompare(e.target.value as CompareMode)}
-                className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-sm"
-              >
-                <option value="off">Desligado</option>
-                <option value="overlay">Sobrepor 50%</option>
-                <option value="difference">Diferença</option>
-              </select>
-              <a
-                href={output.url}
-                download={`convite-${design?.name.replace(/\.[^.]+$/, "") ?? "teste"}.pdf`}
-                className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-stone-50"
-              >
-                Descarregar PDF
-              </a>
-            </>
-          )}
-          <button
-            onClick={generate}
-            disabled={!design || !fontsReady || busy}
-            title="Gera só o convite que está a ver, para comparar com o ecrã"
-            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-stone-50 disabled:opacity-40"
-          >
-            {busy ? "A gerar…" : "PDF de teste"}
-          </button>
-          <button
-            onClick={() => setDialog("generate")}
-            disabled={!design || !fontsReady || guestCount === 0 || fields.length === 0}
-            title={guestCount === 0 ? "Importe primeiro a lista de convidados" : undefined}
-            className="rounded-lg bg-rose-700 px-4 py-1.5 text-sm font-medium text-white hover:bg-rose-800 disabled:opacity-40"
-          >
-            Gerar convites{guestCount ? ` (${guestCount})` : ""}
-          </button>
-          <span className="mx-1 h-6 w-px bg-stone-200" />
-          <AccountMenu />
-        </div>
-      </header>
+    <div className="flex h-screen flex-col bg-linen text-ink">
+      <TopBar
+        hasDesign={!!design}
+        step={step}
+        done={stepDone}
+        onStep={setStep}
+        canUndo={historyCounts.undo > 0}
+        canRedo={historyCounts.redo > 0}
+        onUndo={undo}
+        onRedo={redo}
+        localSavedAt={saveState.kind === "saved" ? saveState.at : null}
+        localError={saveState.kind === "error"}
+        userId={account.userId}
+        email={account.email}
+        eventId={eventId}
+        eventName={eventName}
+        sync={account.status}
+        onSaveToAccount={saveToAccount}
+        onRetrySync={() => void account.syncNow()}
+        onOpenEvents={() => setDialog("open")}
+        onEventDetails={() => setDialog("event")}
+        onUnlink={unlinkFromAccount}
+        onSignOut={() => void account.signOut()}
+      />
 
       {notice && (
         <div
-          className={`px-5 py-2 text-sm ${notice.kind === "error" ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}
+          role="status"
+          className={`fixed left-1/2 top-20 z-40 flex max-w-[min(640px,90vw)] -translate-x-1/2 items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-float ${
+            notice.kind === "error" ? "bg-danger text-white" : "bg-ink text-paper"
+          }`}
         >
-          {notice.text}
-          <button className="ml-3 underline" onClick={() => setNotice(null)}>
-            fechar
+          <span className="flex-1">{notice.text}</span>
+          <button onClick={() => setNotice(null)} className="shrink-0 opacity-70 hover:opacity-100" aria-label="Fechar aviso">
+            <X size={16} />
           </button>
         </div>
       )}
 
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/pdf,image/png,image/jpeg"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) openFile(f);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={guestFileRef}
+        type="file"
+        accept=".csv,.txt,.tsv,.xlsx,.xls,.ods"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) openGuestFile(f);
+          e.target.value = "";
+        }}
+      />
+
       <div className="flex min-h-0 flex-1">
-        {/* Left: design and field list */}
-        <aside className="w-60 shrink-0 space-y-5 overflow-y-auto border-r border-stone-200 bg-white p-4">
-          <AccountPanel
-            userId={account.userId}
-            eventId={eventId}
-            eventName={eventName}
-            status={account.status}
-            hasDesign={!!design}
-            onSave={saveToAccount}
-            onOpen={() => setDialog("open")}
-            onDetails={() => setDialog("event")}
-            onRetry={() => void account.syncNow()}
-            onUnlink={unlinkFromAccount}
-          />
-          <section className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Design</h2>
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-50"
-            >
-              Carregar PDF / PNG / JPG
-            </button>
-            <button
-              onClick={loadSample}
-              disabled={!fontsReady}
-              className="w-full rounded-lg px-3 py-2 text-sm text-stone-600 hover:bg-stone-100 disabled:opacity-40"
-            >
-              Usar convite de exemplo
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/pdf,image/png,image/jpeg"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) openFile(f);
-                e.target.value = "";
-              }}
-            />
-            {design && (
-              <p className="text-xs text-stone-500">
-                {design.name} · {toMm(design.widthPt)} × {toMm(design.heightPt)} mm
-              </p>
-            )}
-            {(design || guests) && (
-              <button onClick={startOver} className="text-xs text-stone-500 underline hover:text-red-700">
-                Começar de novo
-              </button>
-            )}
-          </section>
+        {/* Left: the current step only */}
+        {design && (
+          <aside className="flex w-[300px] shrink-0 flex-col border-r border-hairline bg-paper">
+            <div className="px-6 pb-4 pt-6">
+              <h2 className="font-display text-[28px] font-semibold leading-tight">{panelTitle[step][0]}</h2>
+              <p className={`${ui.hint} mt-1`}>{panelTitle[step][1]}</p>
+            </div>
 
-          {design && (
-            <section className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Campos</h2>
-                <button
-                  onClick={addQrField}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                  title="Um QR code que abre a página pessoal de cada convidado"
-                >
-                  + QR code
-                </button>
-              </div>
-              {fields.length === 0 && (
-                <p className="text-sm text-stone-500">Clique em qualquer sítio do design para adicionar um campo.</p>
-              )}
-              <ul className="space-y-1">
-                {fields.map((f) => (
-                  <li key={f.id}>
-                    <button
-                      onClick={() => {
-                        setSelectedId(f.id);
-                        setCompare("off");
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                        f.id === selectedId ? "bg-rose-50 text-rose-900" : "hover:bg-stone-100"
-                      }`}
-                    >
-                      <span className="truncate">{f.label}</span>
-                      {layouts[f.id]?.overflow ? (
-                        <span className="text-xs text-red-600">não cabe</span>
-                      ) : (
-                        (f.kind === "qr" || f.column) && (
-                          <span className="truncate pl-2 text-xs text-stone-400">
-                            {f.kind === "qr" || f.column === LINK_COLUMN ? "link" : f.column}
-                          </span>
-                        )
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {design && (
-            <section className="space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Convidados</h2>
-              <button
-                onClick={() => guestFileRef.current?.click()}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium hover:bg-stone-50"
-              >
-                Importar Excel / CSV
-              </button>
-              <button
-                onClick={() => setDialog("paste")}
-                className="w-full rounded-lg px-3 py-2 text-sm text-stone-600 hover:bg-stone-100"
-              >
-                Colar lista
-              </button>
-              <input
-                ref={guestFileRef}
-                type="file"
-                accept=".csv,.txt,.tsv,.xlsx,.xls,.ods"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) openGuestFile(f);
-                  e.target.value = "";
-                }}
-              />
-              {guests && (
-                <div className="space-y-2 rounded-lg bg-stone-50 p-3 text-sm">
-                  <p>
-                    <span className="font-medium">{guestCount} convidados</span>
-                    <span className="block truncate text-xs text-stone-500">{guestImport?.source ?? "Da conta"}</span>
-                  </p>
-                  {guestImport && (
-                    <label className="flex items-center gap-2 text-xs text-stone-600">
-                      <input
-                        type="checkbox"
-                        checked={guestImport.hasHeader}
-                        onChange={(e) => applyGuests(guestImport.raw, e.target.checked, guestImport.source)}
-                      />
-                      A primeira linha tem os títulos
-                    </label>
-                  )}
-                  <p className="text-xs text-stone-500">Colunas: {guests.columns.join(", ")}</p>
-                  <button onClick={() => setDialog("table")} className="text-xs font-medium text-rose-700 underline">
-                    Ver / editar lista
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
+              {step === "design" && (
+                <>
+                  <div className="flex items-center gap-3 rounded-2xl border border-hairline bg-white p-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-wine-soft text-wine">
+                      <FileText size={20} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium" title={design.name}>
+                        {design.name}
+                      </span>
+                      <span className="block text-xs text-muted">
+                        {toMm(design.widthPt)} × {toMm(design.heightPt)} mm
+                      </span>
+                    </span>
+                  </div>
+                  <button onClick={() => fileRef.current?.click()} className={`${ui.secondary} w-full`}>
+                    <Upload size={16} /> Trocar design
                   </button>
-                </div>
+                  <button onClick={loadSample} disabled={!fontsReady} className={`${ui.ghost} w-full`}>
+                    <Sparkles size={16} /> Usar convite de exemplo
+                  </button>
+                  <div className="rounded-2xl bg-linen/60 p-4 text-[13px] leading-relaxed text-ink/80">
+                    <p className="font-semibold text-ink">Dica do Canva</p>
+                    <p className="mt-1">
+                      Exporte como «PDF para impressão». O texto e as imagens ficam nítidos em qualquer tamanho, também quando imprimir.
+                    </p>
+                  </div>
+                </>
               )}
-            </section>
-          )}
-        </aside>
 
-        {/* Centre: the page */}
+              {step === "fields" && (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={addTextField} className={ui.secondary}>
+                      <Type size={16} /> Texto
+                    </button>
+                    <button onClick={addQrField} className={ui.secondary} title="Um QR code que abre a página pessoal de cada convidado">
+                      <QrCode size={16} /> QR code
+                    </button>
+                  </div>
+                  {fields.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-ink/15 p-5 text-center">
+                      <MousePointerClick size={22} className="mx-auto text-wine" />
+                      <p className="mt-2 text-sm font-medium">Clique no convite</p>
+                      <p className={`${ui.hint} mt-1`}>onde quer o nome do convidado. Depois pode arrastar e ajustar.</p>
+                    </div>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {fields.map((f) => {
+                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : layouts[f.id]?.overflow;
+                        const source = f.kind === "qr" || f.column === LINK_COLUMN ? "Link pessoal" : f.column ? `Coluna «${f.column}»` : "Texto fixo";
+                        return (
+                          <li key={f.id}>
+                            <button
+                              onClick={() => {
+                                setSelectedId(f.id);
+                                setCompare("off");
+                              }}
+                              className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                                f.id === selectedId ? "border-wine bg-wine-soft" : "border-hairline bg-white hover:border-ink/20"
+                              }`}
+                            >
+                              <span className={f.id === selectedId ? "text-wine" : "text-muted"}>
+                                {f.kind === "qr" ? <QrCode size={18} /> : <Type size={18} />}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">{f.label}</span>
+                                <span className={`block truncate text-xs ${warn ? "text-danger" : "text-muted"}`}>
+                                  {warn ? (f.kind === "qr" ? "Pequeno demais" : "Não cabe na caixa") : source}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+
+              {step === "guests" && (
+                <>
+                  {!guests ? (
+                    <div className="space-y-2">
+                      <button
+                        onClick={() => guestFileRef.current?.click()}
+                        className="flex w-full items-start gap-3 rounded-2xl border border-hairline bg-white p-4 text-left transition-colors hover:border-wine/40"
+                      >
+                        <FileSpreadsheet size={22} className="mt-0.5 shrink-0 text-wine" />
+                        <span>
+                          <span className="block text-sm font-semibold">Importar Excel / CSV</span>
+                          <span className={`${ui.hint} block`}>A primeira linha pode ter os títulos (Nome, Mesa…).</span>
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => setDialog("paste")}
+                        className="flex w-full items-start gap-3 rounded-2xl border border-hairline bg-white p-4 text-left transition-colors hover:border-wine/40"
+                      >
+                        <ClipboardPaste size={22} className="mt-0.5 shrink-0 text-wine" />
+                        <span>
+                          <span className="block text-sm font-semibold">Colar lista</span>
+                          <span className={`${ui.hint} block`}>Copie do Excel ou do Google Sheets, ou escreva um nome por linha.</span>
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="rounded-2xl border border-hairline bg-white p-4" data-guest-count={guestCount}>
+                        <p className="flex items-baseline gap-2">
+                          <span className="font-display text-[40px] font-semibold leading-none text-wine">{guestCount}</span>
+                          <span className="text-sm font-medium">{guestCount === 1 ? "convidado" : "convidados"}</span>
+                        </p>
+                        <p className="mt-1 truncate text-xs text-muted">{guestImport?.source ?? "Da conta"}</p>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {guests.columns.map((c) => (
+                            <span
+                              key={c}
+                              className={`rounded-full px-2.5 py-0.5 text-xs ${mappedColumns.includes(c) ? "bg-wine-soft text-wine" : "bg-linen text-ink/70"}`}
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                        {guestImport && (
+                          <label className="mt-3 flex items-center gap-2 text-[13px] text-ink/80">
+                            <input
+                              type="checkbox"
+                              checked={guestImport.hasHeader}
+                              onChange={(e) => applyGuests(guestImport.raw, e.target.checked, guestImport.source)}
+                              className="h-4 w-4 accent-wine"
+                            />
+                            A primeira linha tem os títulos
+                          </label>
+                        )}
+                      </div>
+                      <button onClick={() => setDialog("table")} className={`${ui.secondary} w-full`}>
+                        <TableProperties size={16} /> Ver / editar lista
+                      </button>
+                      <div className="flex gap-1">
+                        <button onClick={() => guestFileRef.current?.click()} className={`${ui.ghost} flex-1 px-2 text-[13px]`}>
+                          Importar outra
+                        </button>
+                        <button onClick={() => setDialog("paste")} className={`${ui.ghost} flex-1 px-2 text-[13px]`}>
+                          Colar lista
+                        </button>
+                      </div>
+                      {fields.length > 0 && !fields.some((f) => f.column && f.column !== LINK_COLUMN) && (
+                        <p className="rounded-2xl bg-wine-soft p-3 text-[13px] text-wine">
+                          Nenhum texto usa a lista ainda. Selecione o texto do nome e escolha a coluna em «Vem da coluna».
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+
+              {step === "generate" && (
+                <>
+                  <ul className="space-y-2.5 text-sm">
+                    {[
+                      [!!design, "Design", design.name],
+                      [fields.length > 0, "Textos", fields.length ? `${fields.length} no convite` : "Ainda nenhum"],
+                      [guestCount > 0, "Convidados", guestCount ? `${guestCount} na lista` : "Lista vazia"],
+                    ].map(([ok, label, detail]) => (
+                      <li key={label as string} className="flex items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${ok ? "bg-emerald-700 text-white" : "border border-hairline bg-white"}`}
+                        >
+                          {ok ? <Check size={12} strokeWidth={3} /> : null}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-medium">{label as string}</span>
+                          <span className="block truncate text-xs text-muted">{detail as string}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {needsLinks && !(account.userId && eventId) && (
+                    <div className="rounded-2xl bg-wine-soft p-4 text-[13px] text-wine">
+                      <p className="font-semibold">O QR code precisa da sua conta</p>
+                      <p className="mt-1 leading-relaxed">É na conta que cada convidado recebe o seu link e onde vão chegar as respostas.</p>
+                      {account.userId ? (
+                        <button onClick={saveToAccount} className={`${ui.primary} mt-3 w-full`}>
+                          <UploadCloud size={16} /> Guardar na conta
+                        </button>
+                      ) : (
+                        <a href="/entrar" className={`${ui.primary} mt-3 w-full`}>
+                          Entrar
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {account.userId && eventId && (
+                    <button
+                      onClick={() => setDialog("event")}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-hairline bg-white p-3 text-left hover:border-ink/20"
+                    >
+                      <CalendarHeart size={20} className="shrink-0 text-wine" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{eventName}</span>
+                        <span className="block text-xs text-muted">Data, local e opções de resposta</span>
+                      </span>
+                      <ChevronRight size={16} className="text-muted" />
+                    </button>
+                  )}
+
+                  <button onClick={generate} disabled={!fontsReady || busy} className={`${ui.secondary} w-full`} title="Cria o PDF do convidado que está a ver e compara-o com o ecrã">
+                    {busy ? <LoaderCircle size={16} className="animate-spin" /> : <ScanEye size={16} />} Verificar a impressão
+                  </button>
+                  <button
+                    onClick={() => setDialog("generate")}
+                    disabled={!fontsReady || guestCount === 0 || fields.length === 0}
+                    className={`${ui.primary} w-full py-3 text-base`}
+                  >
+                    <FileDown size={18} /> Gerar convites{guestCount ? ` (${guestCount})` : ""}
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-hairline px-6 py-4">
+              {step === "design" ? (
+                <button onClick={startOver} className="text-[13px] text-muted underline-offset-2 hover:text-danger hover:underline">
+                  Começar de novo
+                </button>
+              ) : (
+                <button onClick={() => setStep(STEPS[stepIndex - 1].id)} className={`${ui.ghost} px-2`}>
+                  <ChevronLeft size={16} /> Voltar
+                </button>
+              )}
+              {nextStep && (
+                <button onClick={() => setStep(nextStep)} className={ui.primary}>
+                  Continuar <ChevronRight size={16} />
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Centre: the invitation on the desk */}
         <main
           ref={wrapRef}
-          className={`relative flex min-w-0 flex-1 items-center justify-center overflow-auto p-6 pt-16 ${dragOver ? "bg-rose-50" : ""}`}
+          className={`relative flex min-w-0 flex-1 items-center justify-center overflow-auto ${design ? "p-8 pt-20" : "p-6"} ${
+            dragOver && design ? "bg-wine-soft" : ""
+          }`}
           onDragOver={(e) => {
             e.preventDefault();
             setDragOver(true);
@@ -943,19 +1068,19 @@ export default function Editor() {
           }}
         >
           {design && guests && (
-            <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-stone-200 bg-white/90 px-2 py-1 text-sm shadow-sm backdrop-blur">
+            <div className="absolute left-1/2 top-5 z-10 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-hairline bg-paper/95 p-1 text-sm shadow-float backdrop-blur">
               <button
-                className="rounded px-2 py-1 hover:bg-stone-100 disabled:opacity-30"
+                className={`${ui.icon} h-8 w-8`}
                 disabled={previewAt === 0}
                 onClick={() => setPreviewIndex(previewAt - 1)}
                 aria-label="Convidado anterior"
               >
-                ‹
+                <ChevronLeft size={18} />
               </button>
               <select
                 value={previewAt}
                 onChange={(e) => setPreviewIndex(Number(e.target.value))}
-                className="max-w-56 rounded bg-transparent px-1 py-1"
+                className="max-w-60 rounded-lg bg-transparent px-1 py-1 font-medium"
                 aria-label="Convidado em pré-visualização"
               >
                 {guests.rows.map((r, i) => (
@@ -965,20 +1090,21 @@ export default function Editor() {
                 ))}
               </select>
               <button
-                className="rounded px-2 py-1 hover:bg-stone-100 disabled:opacity-30"
+                className={`${ui.icon} h-8 w-8`}
                 disabled={previewAt >= guestCount - 1}
                 onClick={() => setPreviewIndex(previewAt + 1)}
                 aria-label="Convidado seguinte"
               >
-                ›
+                <ChevronRight size={18} />
               </button>
               {nameField && (
                 <>
-                  <span className="mx-1 h-4 w-px bg-stone-200" />
+                  <span className="mx-1 h-5 w-px bg-hairline" />
                   {(["shortest", "longest"] as const).map((which) => (
                     <button
                       key={which}
-                      className="whitespace-nowrap rounded px-2 py-1 text-xs text-stone-600 hover:bg-stone-100"
+                      className="whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium text-muted hover:bg-linen hover:text-ink"
+                      title={which === "shortest" ? "Ver o convidado com o nome mais curto" : "Ver o convidado com o nome mais comprido"}
                       onClick={() => {
                         const lens = guests.rows.map((r) => fieldValue(nameField, r).length);
                         const target = which === "shortest" ? Math.min(...lens) : Math.max(...lens);
@@ -992,16 +1118,20 @@ export default function Editor() {
               )}
             </div>
           )}
+
           {!design ? (
-            <div className="max-w-sm rounded-xl border-2 border-dashed border-stone-300 p-10 text-center text-stone-500">
-              <p className="font-medium text-stone-700">Arraste para aqui o seu convite</p>
-              <p className="mt-1 text-sm">PDF exportado do Canva (recomendado: “PDF para impressão”), PNG ou JPG.</p>
-              {(!fontsReady || !restored) && <p className="mt-3 text-xs">A carregar…</p>}
-            </div>
+            <Welcome
+              loading={!fontsReady || !restored}
+              dragOver={dragOver}
+              signedIn={!!account.userId}
+              onUpload={() => fileRef.current?.click()}
+              onSample={loadSample}
+              onOpenEvents={() => setDialog("open")}
+            />
           ) : (
             <div
               data-page
-              className="relative shrink-0 bg-white shadow-lg"
+              className="relative shrink-0 bg-white shadow-paper"
               style={{ width: design.widthPt * k, height: design.heightPt * k }}
             >
               <canvas
@@ -1063,11 +1193,11 @@ export default function Editor() {
               <div className="absolute inset-0 cursor-crosshair" onPointerDown={onPageDown}>
                 {showBoxes &&
                   guides?.v.map((x) => (
-                    <div key={`v${x}`} data-guide className="pointer-events-none absolute inset-y-0 w-px bg-rose-500" style={{ left: x * k }} />
+                    <div key={`v${x}`} data-guide className="pointer-events-none absolute inset-y-0 w-px bg-wine" style={{ left: x * k }} />
                   ))}
                 {showBoxes &&
                   guides?.h.map((y) => (
-                    <div key={`h${y}`} data-guide className="pointer-events-none absolute inset-x-0 h-px bg-rose-500" style={{ top: y * k }} />
+                    <div key={`h${y}`} data-guide className="pointer-events-none absolute inset-x-0 h-px bg-wine" style={{ top: y * k }} />
                   ))}
                 {showBoxes &&
                   fields.map((f) => {
@@ -1080,22 +1210,30 @@ export default function Editor() {
                         onPointerDown={(e) => startDrag(e, f, "move")}
                         onPointerMove={onDragMove}
                         onPointerUp={endDrag}
-                        className={`absolute cursor-move touch-none border ${
+                        className={`group absolute cursor-move touch-none rounded-[3px] transition-colors ${
                           over
-                            ? "border-red-500"
+                            ? "outline outline-2 outline-danger"
                             : isSel
-                              ? "border-rose-600"
-                              : "border-dashed border-stone-400/70 hover:border-rose-400"
+                              ? "outline outline-2 outline-wine"
+                              : step === "generate"
+                                ? "hover:outline-dashed hover:outline-1 hover:outline-wine/60" // finished look; outline on hover only
+                                : "outline-dashed outline-1 outline-ink/25 hover:outline-wine/60"
                         }`}
                         style={{ left: f.x * k, top: f.y * k, width: f.w * k, height: f.h * k }}
                       >
                         {isSel && (
-                          <div
-                            onPointerDown={(e) => startDrag(e, f, "resize")}
-                            onPointerMove={onDragMove}
-                            onPointerUp={endDrag}
-                            className="absolute -bottom-1.5 -right-1.5 h-3 w-3 cursor-nwse-resize rounded-sm border border-rose-600 bg-white"
-                          />
+                          <>
+                            <span className="pointer-events-none absolute -top-6 left-0 whitespace-nowrap rounded-md bg-wine px-1.5 py-0.5 text-[11px] font-medium text-white">
+                              {f.label}
+                            </span>
+                            <div
+                              onPointerDown={(e) => startDrag(e, f, "resize")}
+                              onPointerMove={onDragMove}
+                              onPointerUp={endDrag}
+                              aria-label="Redimensionar"
+                              className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-full border-2 border-wine bg-white"
+                            />
+                          </>
                         )}
                       </div>
                     );
@@ -1105,41 +1243,82 @@ export default function Editor() {
           )}
 
           {output && compare !== "off" && (
-            <div className="absolute bottom-4 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-3 rounded-lg bg-stone-900/85 px-3 py-2 text-xs text-white">
-              <span>
+            <div className="absolute bottom-5 left-1/2 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-[13px] text-paper shadow-float">
+              <span className="max-w-md leading-snug">
                 {stale
-                  ? "O PDF está desatualizado — gere de novo para comparar."
+                  ? "Mudou alguma coisa depois de verificar. Verifique de novo."
                   : compare === "difference"
-                    ? "Modo diferença: o que coincide fica preto. Um contorno fino é normal (suavização); um texto duplicado ou desviado indica erro."
-                    : "PDF gerado sobreposto a 50%."}
+                    ? "Onde o PDF e o ecrã coincidem fica preto. Um contorno fino é normal; um texto duplicado ou fora do sítio indica erro."
+                    : "O PDF por cima do ecrã, a 50%."}
               </span>
-              <button
-                onClick={() => setCompare("off")}
-                className="shrink-0 rounded-md bg-white px-2.5 py-1 font-medium text-stone-900 hover:bg-stone-200"
+              <div className="flex shrink-0 rounded-lg bg-white/10 p-0.5" role="group" aria-label="Modo de comparação">
+                {(["difference", "overlay"] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setCompare(m)}
+                    aria-pressed={compare === m}
+                    className={`rounded-md px-2 py-1 text-xs font-medium ${compare === m ? "bg-paper text-ink" : "text-paper/80 hover:text-paper"}`}
+                  >
+                    {m === "difference" ? "Diferença" : "Sobrepor"}
+                  </button>
+                ))}
+              </div>
+              <a
+                href={output.url}
+                download={`convite-${design?.name.replace(/\.[^.]+$/, "") ?? "teste"}.pdf`}
+                className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-paper/80 hover:text-paper"
               >
+                Descarregar PDF
+              </a>
+              <button onClick={() => setCompare("off")} className="shrink-0 rounded-lg bg-paper px-3 py-1.5 text-xs font-semibold text-ink hover:bg-white">
                 Voltar a editar
               </button>
             </div>
           )}
         </main>
 
-        {/* Right: properties of the selected field */}
-        <aside className="w-72 shrink-0 overflow-y-auto border-l border-stone-200 bg-white p-4">
-          {!selected ? (
-            <p className="text-sm text-stone-500">
-              {design ? "Selecione um campo para editar." : "Carregue um design para começar."}
-            </p>
-          ) : (
-            <FieldPanel
-              field={selected}
-              layout={layouts[selected.id]}
-              columns={guests?.columns ?? null}
-              onChange={(patch) => updateField(selected.id, patch)}
-              onDelete={() => removeField(selected.id)}
-            />
-          )}
-        </aside>
+        {/* Right: settings of the selected field (only when one is selected) */}
+        {selected && (
+          <aside key={selected.id} className="pi-slide-in flex w-[320px] shrink-0 flex-col border-l border-hairline bg-paper">
+            <div className="flex items-center gap-3 border-b border-hairline px-5 py-4">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-wine-soft text-wine">
+                {selected.kind === "qr" ? <QrCode size={18} /> : <Type size={18} />}
+              </span>
+              <input
+                aria-label="Nome do campo"
+                value={selected.label}
+                onChange={(e) => updateField(selected.id, { label: e.target.value })}
+                className="min-w-0 flex-1 rounded-lg bg-transparent px-1 py-1 font-display text-[22px] font-semibold leading-none hover:bg-linen/60 focus:bg-white focus:outline-none"
+              />
+              <button onClick={() => setSelectedId(null)} className={ui.icon} aria-label="Fechar definições">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <FieldPanel
+                field={selected}
+                layout={layouts[selected.id]}
+                columns={guests?.columns ?? null}
+                sample={selectedSample}
+                onChange={(patch) => updateField(selected.id, patch)}
+                onDelete={() => removeField(selected.id)}
+              />
+            </div>
+          </aside>
+        )}
       </div>
+
+      {!mobileOk && (
+        <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-paper p-8 text-center md:hidden">
+          <Wordmark />
+          <p className="mt-6 max-w-xs text-[15px] leading-relaxed text-muted">
+            O editor de convites funciona melhor num computador, onde há espaço para o convite e para a lista de convidados.
+          </p>
+          <button onClick={() => setMobileOk(true)} className={`${ui.secondary} mt-6`}>
+            Continuar mesmo assim
+          </button>
+        </div>
+      )}
 
       {dialog === "paste" && (
         <PasteDialog
@@ -1151,19 +1330,12 @@ export default function Editor() {
         />
       )}
       {dialog === "table" && guests && (
-        <GuestTableDialog
-          guests={guests}
-          mappedColumns={mappedColumns}
-          onChange={setGuests}
-          onClose={() => setDialog(null)}
-        />
+        <GuestTableDialog guests={guests} mappedColumns={mappedColumns} onChange={setGuests} onClose={() => setDialog(null)} />
       )}
       {dialog === "event" && eventId && (
         <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={(d) => setEventName(d.name)} />
       )}
-      {dialog === "open" && (
-        <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />
-      )}
+      {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />}
       {dialog === "generate" && design && guests && (
         <GenerateDialog
           design={design}

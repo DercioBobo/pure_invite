@@ -21,7 +21,7 @@ export function PasteDialog({ onImport, onClose }: { onImport: (text: string) =>
         </>
       }
     >
-      <p className="mb-2 text-sm text-stone-600">
+      <p className="mb-2 text-sm text-muted">
         Copie as células do Excel ou Google Sheets (com a linha de títulos, se tiver) e cole aqui. Também pode escrever
         um nome por linha.
       </p>
@@ -31,7 +31,7 @@ export function PasteDialog({ onImport, onClose }: { onImport: (text: string) =>
         onChange={(e) => setText(e.target.value)}
         rows={12}
         placeholder={"Nome\tMesa\nAna Machava\t4\nJoão Silva\t7"}
-        className="w-full rounded-lg border border-stone-300 p-3 font-mono text-sm"
+        className="w-full rounded-xl border border-hairline p-3 font-mono text-sm"
       />
     </Modal>
   );
@@ -88,14 +88,14 @@ export function GuestTableDialog({
       <table className="w-full border-collapse text-sm">
         <thead className="sticky top-0 bg-white">
           <tr>
-            <th className="w-10 border-b border-stone-200 py-2 text-left text-xs font-medium text-stone-500">#</th>
+            <th className="w-10 border-b border-hairline py-2 text-left text-xs font-medium text-muted">#</th>
             {guests.columns.map((c) => (
-              <th key={c} className="border-b border-stone-200 px-1 py-2 text-left text-xs font-medium text-stone-500">
+              <th key={c} className="border-b border-hairline px-1 py-2 text-left text-xs font-medium text-muted">
                 {c}
-                {mappedColumns.includes(c) && <span className="ml-1 text-rose-700">•</span>}
+                {mappedColumns.includes(c) && <span className="ml-1 text-wine">•</span>}
               </th>
             ))}
-            <th className="w-8 border-b border-stone-200" />
+            <th className="w-8 border-b border-hairline" />
           </tr>
         </thead>
         <tbody>
@@ -103,7 +103,7 @@ export function GuestTableDialog({
             const i = start + k;
             return (
               <tr key={i} className="group">
-                <td className="py-0.5 text-xs text-stone-400">{i + 1}</td>
+                <td className="py-0.5 text-xs text-muted/70">{i + 1}</td>
                 {guests.columns.map((c) => {
                   const empty = mappedColumns.includes(c) && !row[c];
                   return (
@@ -112,8 +112,8 @@ export function GuestTableDialog({
                         value={row[c] ?? ""}
                         onChange={(e) => setCell(i, c, e.target.value)}
                         className={`w-full rounded border px-2 py-1 ${
-                          empty ? "border-amber-400 bg-amber-50" : "border-transparent hover:border-stone-300"
-                        } focus:border-rose-500 focus:outline-none`}
+                          empty ? "border-amber-400 bg-amber-50" : "border-transparent hover:border-hairline"
+                        } focus:border-wine focus:outline-none`}
                       />
                     </td>
                   );
@@ -121,7 +121,7 @@ export function GuestTableDialog({
                 <td>
                   <button
                     onClick={() => removeRow(i)}
-                    className="invisible rounded px-1.5 text-stone-400 hover:bg-red-50 hover:text-red-700 group-hover:visible"
+                    className="invisible rounded px-1.5 text-muted/70 hover:bg-red-50 hover:text-danger group-hover:visible"
                     aria-label={`Apagar linha ${i + 1}`}
                   >
                     ✕
@@ -137,7 +137,7 @@ export function GuestTableDialog({
           <button className={btn.ghost} disabled={current === 0} onClick={() => setPage(current - 1)}>
             ‹ Anterior
           </button>
-          <span className="text-stone-500">
+          <span className="text-muted">
             Página {current + 1} de {pages}
           </span>
           <button className={btn.ghost} disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
@@ -145,8 +145,8 @@ export function GuestTableDialog({
           </button>
         </div>
       )}
-      <p className="mt-3 text-xs text-stone-500">
-        <span className="text-rose-700">•</span> coluna usada num campo. Células a amarelo estão vazias: nesses convites
+      <p className="mt-3 text-xs text-muted">
+        <span className="text-wine">•</span> coluna usada num campo. Células a amarelo estão vazias: nesses convites
         o campo não aparece.
       </p>
     </Modal>

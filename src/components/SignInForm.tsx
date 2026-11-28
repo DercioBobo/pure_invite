@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ui } from "./ui";
 
 type State = { kind: "idle" } | { kind: "sending" } | { kind: "sent"; email: string } | { kind: "error"; text: string };
 
@@ -37,7 +38,7 @@ export default function SignInForm({ linkError = false }: { linkError?: boolean 
 
   if (state.kind === "sent") {
     return (
-      <div className="mt-5 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">
+      <div className="mt-6 rounded-2xl bg-wine-soft p-4 text-sm leading-relaxed text-wine">
         <p className="font-medium">Enviámos um link para {state.email}.</p>
         <p className="mt-1">
           Abra o email <strong>neste navegador</strong> e clique no link para entrar. Se não o encontrar, veja na pasta de
@@ -51,8 +52,8 @@ export default function SignInForm({ linkError = false }: { linkError?: boolean 
   }
 
   return (
-    <form onSubmit={send} className="mt-5 space-y-3">
-      <label className="block text-sm text-stone-700">
+    <form onSubmit={send} className="mt-6 space-y-4">
+      <label className={ui.label}>
         Email
         <input
           type="email"
@@ -61,15 +62,15 @@ export default function SignInForm({ linkError = false }: { linkError?: boolean 
           autoFocus
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2"
+          className={`${ui.input} mt-1.5 py-2.5 text-[15px]`}
           placeholder="nome@exemplo.com"
         />
       </label>
-      {state.kind === "error" && <p className="text-sm text-red-700">{state.text}</p>}
+      {state.kind === "error" && <p className="text-sm text-danger">{state.text}</p>}
       <button
         type="submit"
         disabled={state.kind === "sending"}
-        className="w-full rounded-lg bg-rose-700 px-4 py-2 font-medium text-white hover:bg-rose-800 disabled:opacity-50"
+        className={`${ui.primary} w-full py-2.5 text-[15px]`}
       >
         {state.kind === "sending" ? "A enviar…" : "Enviar link para entrar"}
       </button>
