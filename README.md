@@ -15,6 +15,18 @@ npm run dev        # http://localhost:3000
 ```bash
 npm test           # unit tests (Vitest): layout, PDF positions, guest import, batch generation
 npm run e2e        # browser tests (Playwright, uses the installed Chrome)
+npm run test:db    # database security tests against the linked Supabase project (rolled back)
+```
+
+## Database
+
+Schema changes are migrations in `supabase/migrations/`, applied with the Supabase CLI (no Docker needed):
+
+```bash
+npx supabase migration new <name>   # create a migration file
+npx supabase db push --remote       # apply pending migrations to the linked project
+npm run db:types                    # regenerate src/lib/supabase/database.types.ts
+npm run test:db                     # re-run the security tests
 ```
 
 ## How it works
