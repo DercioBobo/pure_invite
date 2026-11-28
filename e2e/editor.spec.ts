@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { goStep, openMore, pasteGuests, startWithSample } from "./helpers";
+import { goStep, openMore, pasteGuests, showInvitation, startWithSample } from "./helpers";
 
 const num = async (page: Page, label: string) => parseFloat(await page.getByLabel(label).inputValue());
 
@@ -57,6 +57,7 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nMaria da Conceição Fernandes Machava Mondlane\t12\n");
 
   // Outside the Textos step a click on the invitation does not add a text.
+  await showInvitation(page);
   await page.keyboard.press("Escape");
   await page.mouse.click(box.x + 10, box.y + 10);
   await expect(page.locator("[data-field]")).toHaveCount(1);
@@ -64,7 +65,8 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   // A second field for the table number: "MESA 12".
   await goStep(page, "Textos");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.83);
-  await page.getByLabel("Vem da coluna").selectOption("Mesa");
+  await page.getByLabel("O que escrever").selectOption("Mesa");
+  await openMore(page);
   await page.getByLabel("Antes do valor").fill("Mesa ");
   await page.getByLabel("Maiúsculas").check();
   await page.getByRole("radio", { name: "Prata" }).click();

@@ -38,6 +38,15 @@ begin
   if n <> 1 then raise exception 'FAIL: a new event belongs to its creator'; end if;
   checks := checks + 1;
 
+  -- At most 2 events per account.
+  begin
+    insert into public.events (name) values ('Terceiro evento');
+    raise exception 'FAIL: an account cannot have a third event';
+  exception when raise_exception then
+    if sqlerrm <> 'event_limit' then raise; end if;
+    checks := checks + 1;
+  end;
+
   begin
     insert into public.events (name, owner_id) values ('Fake', host_b);
     raise exception 'FAIL: a host cannot create an event owned by someone else';

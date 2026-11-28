@@ -3,7 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { loadSaved } from "@/lib/storage";
+import { peekActive } from "@/lib/storage";
 import { ui } from "../ui";
 
 /**
@@ -14,10 +14,8 @@ export default function StartButtons({ size = "lg" }: { size?: "lg" | "md" }) {
   const [resume, setResume] = useState<string | null>(null);
 
   useEffect(() => {
-    loadSaved()
-      .then(({ project, design }) => {
-        if (design || project?.fields.length) setResume(project?.eventName || design?.name.replace(/\.[^.]+$/, "") || "o seu convite");
-      })
+    peekActive()
+      .then((p) => p?.hasWork && setResume(p.name))
       .catch(() => {});
   }, []);
 

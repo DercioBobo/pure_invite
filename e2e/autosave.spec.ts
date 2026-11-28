@@ -9,6 +9,7 @@ test("work survives a page reload, and 'Começar de novo' clears it", async ({ p
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\n");
 
   // Change something on the field so we can check it comes back.
+  await goStep(page, "Textos");
   await page.locator('[data-field="f1"]').click();
   await openMore(page);
   await page.getByLabel("X (mm)").fill("25");
@@ -17,13 +18,14 @@ test("work survives a page reload, and 'Começar de novo' clears it", async ({ p
   await page.waitForTimeout(1200); // let the debounced save of the last edit land
 
   await page.reload();
-  await expect(page.getByText(/Recuperámos o seu trabalho/)).toBeVisible();
-  await expect(page.locator("[data-page]")).toBeVisible();
+  await expect(page.getByText(/Recuperámos «Convite 1»/)).toBeVisible();
   await guestCount(page, 2);
+  await goStep(page, "Textos");
+  await expect(page.locator("[data-page]")).toBeVisible();
   await page.locator('[data-field="f1"]').click();
   await openMore(page);
   await expect(page.getByLabel("X (mm)")).toHaveValue("25");
-  await expect(page.getByLabel("Vem da coluna")).toHaveValue("Nome");
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Nome");
 
   await goStep(page, "Design");
   page.once("dialog", (d) => d.accept());

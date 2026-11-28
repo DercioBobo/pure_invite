@@ -23,11 +23,20 @@ export async function startWithSample(page: Page, at = { x: 0.5, y: 0.41 }) {
   return { sheet, box };
 }
 
+/** Imports guests by pasting text (Convidados → Importar convidados → preview → confirm). */
 export async function pasteGuests(page: Page, text: string) {
   await goStep(page, "Convidados");
-  await page.getByRole("button", { name: "Colar lista" }).first().click();
-  await page.getByRole("dialog").locator("textarea").fill(text);
-  await page.getByRole("dialog").getByRole("button", { name: "Importar", exact: true }).click();
+  await page.getByRole("button", { name: "Importar convidados" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Lista de convidados").fill(text);
+  await dialog.getByRole("button", { name: "Continuar" }).click();
+  await dialog.getByRole("button", { name: /^(Juntar|Substituir)/ }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** In the Convidados step, switches between the guest table and the invitation. */
+export async function showInvitation(page: Page) {
+  await page.getByRole("group", { name: "Ver" }).getByRole("button", { name: "Convite" }).click();
 }
 
 export const guestCount = (page: Page, n: number) => expect(page.locator(`[data-guest-count="${n}"]`)).toBeVisible();

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { readFileSync } from "node:fs";
-import { goStep, guestCount, pasteGuests, startWithSample } from "./helpers";
+import { goStep, guestCount, pasteGuests, showInvitation, startWithSample } from "./helpers";
 
 test("sample design → field → pasted guests → ZIP and combined PDF", async ({ page }) => {
   const errors: string[] = [];
@@ -12,8 +12,9 @@ test("sample design → field → pasted guests → ZIP and combined PDF", async
   await startWithSample(page);
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\nMaria da Conceição Fernandes Machava Mondlane\t2\n");
   await guestCount(page, 3);
+  await showInvitation(page);
   await page.locator('[data-field="f1"]').click();
-  await expect(page.getByLabel("Vem da coluna")).toHaveValue("Nome");
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Nome");
 
   // Preview the longest name and check the print of it.
   await page.getByRole("button", { name: "mais longo" }).click();
@@ -51,15 +52,18 @@ test("the Excel template downloads and imports with no extra steps", async ({ pa
   await startWithSample(page);
   await goStep(page, "Convidados");
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: /Descarregar modelo Excel/ }).click();
+  await page.getByRole("button", { name: "Modelo Excel" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("modelo-convidados.xlsx");
 
   // Import the same file back: 3 example guests, and the name field picks the "Nome" column.
+  await page.getByRole("button", { name: "Importar convidados" }).first().click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /Importar Excel/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Escolher ficheiro/ }).click();
   await (await chooser).setFiles(await file.path());
+  await page.getByRole("dialog").getByRole("button", { name: "Juntar 3 convidados" }).click();
   await guestCount(page, 3);
+  await showInvitation(page);
   await page.locator('[data-field="f1"]').click();
-  await expect(page.getByLabel("Vem da coluna")).toHaveValue("Nome");
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Nome");
 });

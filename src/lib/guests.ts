@@ -207,3 +207,105 @@ export function fileNames(pattern: string, rows: Record<string, string>[]): stri
     return `${count > 1 ? `${name} (${count})` : name}.pdf`;
   });
 }
+
+// ---------------------------------------------------------------- importing into a list
+
+/** Where one column of an imported table goes. */
+export type ColumnTarget = { kind: "existing"; column: string } | { kind: "new"; name: string } | { kind: "skip" };
+
+export interface ImportPlan {
+  /** Titles of the imported columns (or "Coluna 1"… when there is no title row). */
+  headers: string[];
+  /** The imported rows, without the title row. */
+  rows: string[][];
+  /** Suggested destination for each imported column. */
+  targets: ColumnTarget[];
+}
+
+/**
+ * Reads an imported table and suggests where each column goes in the current list:
+ * a column with the same meaning ("Telemóvel" → "Telefone"), the name column for a
+ * single list of names, or a new column.
+ */
+export function planImport(raw: RawTable, hasHeader: boolean, existing: GuestList | null, nameColumn: string | null): ImportPlan {
+  const nonEmpty = raw.filter((r) => r.some((c) => c !== ""));
+  const width = Math.max(0, ...nonEmpty.map((r) => r.length));
+  const titleRow = hasHeader ? (nonEmpty[0] ?? []) : [];
+  const body = (hasHeader ? nonEmpty.slice(1) : nonEmpty).slice(0, MAX_ROWS);
+
+  // Drop columns with neither a title nor any value.
+  const keep: number[] = [];
+  for (let i = 0; i < width; i++) if (titleRow[i] || body.some((r) => (r[i] ?? "") !== "")) keep.push(i);
+
+  const headers = keep.map((i, n) => titleRow[i] || (keep.length === 1 ? "Nome" : `Coluna ${n + 1}`));
+  const rows = body.map((r) => keep.map((i) => r[i] ?? ""));
+  const columns = existing?.columns ?? [];
+  const used = new Set<string>();
+
+  const targets = headers.map((h, n): ColumnTarget => {
+    let match = columns.find((c) => normalize(c) === normalize(h)) ?? suggestColumn(h, columns);
+    if (!match && keep.length === 1 && !hasHeader && nameColumn && columns.includes(nameColumn)) match = nameColumn;
+    if (!match && n === 0 && !hasHeader && nameColumn && columns.includes(nameColumn)) match = nameColumn;
+    if (match && !used.has(match)) {
+      used.add(match);
+      return { kind: "existing", column: match };
+    }
+    return { kind: "new", name: h };
+  });
+  return { headers, rows, targets };
+}
+
+/** Adds (or, with mode "replace", replaces) guests from an import plan. */
+export function applyImport(
+  existing: GuestList | null,
+  plan: ImportPlan,
+  opts: { mode: "append" | "replace"; nameColumn: string | null; skipDuplicates: boolean },
+): { list: GuestList; added: number; duplicates: number } {
+  const base: GuestList = opts.mode === "replace" || !existing ? { columns: [], rows: [], ids: [] } : existing;
+  const columns = [...base.columns];
+
+  // Resolve each imported column to a column name in the result.
+  const dest = plan.targets.map((t) => {
+    if (t.kind === "skip") return null;
+    if (t.kind === "existing" && columns.includes(t.column)) return t.column;
+    let name = (t.kind === "new" ? t.name : t.column).trim() || "Coluna";
+    for (let n = 2; columns.includes(name); n++) name = `${(t.kind === "new" ? t.name : t.column).trim() || "Coluna"} (${n})`;
+    columns.push(name);
+    return name;
+  });
+
+  const nameCol =
+    (opts.nameColumn && columns.includes(opts.nameColumn) ? opts.nameColumn : null) ?? suggestColumn("Nome", columns) ?? dest.find(Boolean) ?? null;
+  const seen = new Set(nameCol ? base.rows.map((r) => normalize(r[nameCol] ?? "")).filter(Boolean) : []);
+  const blank = Object.fromEntries(columns.map((c) => [c, ""]));
+
+  const rows = base.rows.map((r) => ({ ...blank, ...r }));
+  const ids = [...base.ids];
+  let added = 0;
+  let duplicates = 0;
+  for (const r of plan.rows) {
+    if (rows.length >= MAX_ROWS) break;
+    const row: Record<string, string> = { ...blank };
+    dest.forEach((c, i) => c && (row[c] = r[i] ?? ""));
+    if (!Object.values(row).some(Boolean)) continue;
+    const key = nameCol ? normalize(row[nameCol] ?? "") : "";
+    if (opts.skipDuplicates && key && seen.has(key)) {
+      duplicates++;
+      continue;
+    }
+    if (key) seen.add(key);
+    rows.push(row);
+    ids.push(newGuestId());
+    added++;
+  }
+  return { list: { columns, rows, ids }, added, duplicates };
+}
+
+/** How many imported rows already exist in the list (same name, ignoring accents and case). */
+export function countDuplicates(existing: GuestList | null, plan: ImportPlan, nameColumn: string | null): number {
+  if (!existing || !nameColumn) return 0;
+  const i = plan.targets.findIndex((t) => t.kind === "existing" && t.column === nameColumn);
+  if (i < 0) return 0;
+  const have = new Set(existing.rows.map((r) => normalize(r[nameColumn] ?? "")).filter(Boolean));
+  return plan.rows.filter((r) => have.has(normalize(r[i] ?? ""))).length;
+}

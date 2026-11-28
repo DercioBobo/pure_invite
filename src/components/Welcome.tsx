@@ -23,8 +23,7 @@ export default function Welcome({
     <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-6 py-10 text-center">
       <h1 className="font-display text-[44px] font-semibold leading-[1.05] text-ink sm:text-[56px]">Um design, todos os nomes.</h1>
       <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
-        Traga o convite que fez no Canva e a sua lista de convidados. Nós escrevemos o nome de cada pessoa e criamos um PDF para cada
-        uma.
+        Traga o seu convite e a lista de convidados. Nós escrevemos o nome de cada pessoa e criamos um PDF para cada uma.
       </p>
 
       <button
@@ -39,7 +38,7 @@ export default function Welcome({
           <Upload size={24} />
         </span>
         <span className="mt-4 text-lg font-semibold text-ink">Arraste para aqui o seu convite</span>
-        <span className="mt-1 text-sm text-muted">ou clique para escolher (PDF do Canva, PNG ou JPG)</span>
+        <span className="mt-1 text-sm text-muted">ou clique para escolher (PDF, PNG ou JPG)</span>
       </button>
 
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2">

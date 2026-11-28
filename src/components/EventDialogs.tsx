@@ -1,8 +1,9 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { endOfDayIso, formatEventDate, fromLocalInput, toDateInput, toLocalInput } from "@/lib/dates";
-import { listEvents, loadEventDetails, saveEventDetails, type EventDetails, type EventSummary } from "@/lib/sync";
+import { deleteEvent, listEvents, loadEventDetails, saveEventDetails, type EventDetails, type EventSummary } from "@/lib/sync";
 import Modal, { btn } from "./Modal";
 
 const TYPES: [string, string][] = [
@@ -194,29 +195,80 @@ export function OpenEventDialog({
 }) {
   const [events, setEvents] = useState<EventSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<EventSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     listEvents().then(setEvents, (e: Error) => setError(e.message));
   }, []);
 
+  async function remove(ev: EventSummary) {
+    setDeleting(true);
+    try {
+      await deleteEvent(ev.id);
+      setEvents((list) => list?.filter((e) => e.id !== ev.id) ?? null);
+      setConfirming(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  if (confirming) {
+    return (
+      <Modal
+        title={`Apagar «${confirming.name}» da conta?`}
+        description="As respostas dos convidados também são apagadas, e os links dos convites deixam de funcionar."
+        onClose={() => setConfirming(null)}
+        footer={
+          <>
+            <button className={btn.ghost} onClick={() => setConfirming(null)}>
+              Cancelar
+            </button>
+            <button className={`${btn.primary} bg-danger hover:bg-danger/90`} disabled={deleting} onClick={() => void remove(confirming)}>
+              {deleting ? "A apagar…" : "Apagar evento"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">Esta ação não pode ser desfeita. O convite neste navegador continua aqui, mas deixa de estar ligado à conta.</p>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title="Abrir evento da conta" onClose={onClose}>
-      {error && <p className="text-sm text-danger">{error}</p>}
+    <Modal
+      title="Os meus eventos"
+      description={events ? `${events.length} de 2 eventos na sua conta.` : undefined}
+      onClose={onClose}
+    >
+      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
       {!events && !error && <p className="text-sm text-muted">A carregar…</p>}
       {events?.length === 0 && <p className="text-sm text-muted">Ainda não tem eventos guardados na conta.</p>}
-      <ul className="divide-y divide-hairline">
+      <ul className="space-y-2">
         {events?.map((ev) => (
-          <li key={ev.id}>
+          <li key={ev.id} className="group flex items-center gap-2 rounded-2xl border border-hairline bg-white p-1.5 pr-2">
             <button
               onClick={() => onOpen(ev.id)}
               disabled={ev.id === currentEventId}
-              className="flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:bg-linen/60 disabled:opacity-50"
+              className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-linen/60 disabled:hover:bg-transparent"
             >
-              <span>
-                <span className="block font-medium">{ev.name}</span>
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{ev.name}</span>
                 <span className="block text-xs text-muted">{ev.starts_at ? formatEventDate(ev.starts_at) : "Sem data"}</span>
               </span>
-              <span className="text-xs text-muted/70">{ev.id === currentEventId ? "aberto" : "abrir"}</span>
+              <span className={`shrink-0 text-xs ${ev.id === currentEventId ? "font-medium text-wine" : "text-muted"}`}>
+                {ev.id === currentEventId ? "Aberto" : "Abrir"}
+              </span>
+            </button>
+            <button
+              onClick={() => setConfirming(ev)}
+              aria-label={`Apagar ${ev.name}`}
+              title="Apagar da conta"
+              className="rounded-lg p-2 text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+            >
+              <Trash2 size={16} />
             </button>
           </li>
         ))}

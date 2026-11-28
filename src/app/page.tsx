@@ -8,14 +8,14 @@ import { ui } from "@/components/ui-classes";
 export const metadata: Metadata = {
   title: "Pure Invite · Convites personalizados para cada convidado",
   description:
-    "Traga o seu convite do Canva e a lista de convidados. Criamos um convite com o nome de cada pessoa, um QR code para confirmar presença e a contagem ao vivo de quem vem.",
+    "Traga o seu convite e a lista de convidados. Criamos um convite com o nome de cada pessoa, um QR code para confirmar presença e a contagem ao vivo de quem vem.",
 };
 
 const STEPS = [
   {
     icon: <FileText size={22} />,
     title: "O seu design",
-    text: "Use o convite que já fez no Canva (PDF), ou outro qualquer. Clique onde vai o nome, a mesa ou o QR code.",
+    text: "Use o convite que já tem, em PDF ou imagem. Clique onde vai o nome, a mesa ou o QR code.",
   },
   {
     icon: <FileSpreadsheet size={22} />,
@@ -32,7 +32,7 @@ const STEPS = [
 const FAQ = [
   ["Quanto custa?", "Durante o período de testes é grátis, com todas as funções. Os preços vão ser simples e pensados para um casamento ou uma festa, não uma assinatura cara."],
   ["Os convidados precisam de instalar alguma coisa?", "Não. Abrem o link ou leem o QR code com a câmara do telemóvel e respondem numa página, em menos de um minuto. Sem conta e sem app."],
-  ["Posso usar o meu design do Canva?", "Sim. No Canva, descarregue o convite como «PDF para impressão». Também aceitamos PNG e JPG."],
+  ["Posso usar o meu próprio design?", "Sim. Qualquer convite em PDF, PNG ou JPG, feito em qualquer programa (Canva, Photoshop, Word…) ou pela sua gráfica. Para imprimir com a melhor qualidade, prefira PDF."],
   ["E se o nome for muito comprido?", "O texto ajusta-se sozinho à caixa: reduz a letra ou passa para outra linha. Antes de gerar, vê o convite de cada convidado."],
   ["O que acontece aos dados dos meus convidados?", "Ficam na sua conta e só você os vê. Cada convite tem um link privado que não aparece em pesquisas, e pode substituir um link que foi partilhado por engano."],
   ["Funciona no telemóvel?", "A página dos convidados foi feita para o telemóvel. Para criar os convites, recomendamos um computador: há mais espaço para o design e para a lista."],
@@ -76,8 +76,8 @@ export default function Home() {
             <div>
               <h1 className="font-display text-[52px] font-semibold leading-[1.02] sm:text-[68px]">Um design, todos os nomes.</h1>
               <p className="mt-6 max-w-lg text-[18px] leading-relaxed text-ink/75">
-                Traga o convite que fez no Canva e a sua lista de convidados. Criamos um convite com o nome de cada pessoa, e um QR code para
-                confirmarem a presença. Você vê quem vem, ao vivo.
+                Traga o seu convite e a lista de convidados. Criamos um convite com o nome de cada pessoa, e um QR code para confirmarem a
+                presença. Você vê quem vem, ao vivo.
               </p>
               <div className="mt-9">
                 <StartButtons />
@@ -95,7 +95,7 @@ export default function Home() {
         {/* How it works */}
         <section id="como-funciona" className="mx-auto max-w-6xl scroll-mt-20 px-6 py-24">
           <h2 className="max-w-2xl font-display text-[40px] font-semibold leading-tight sm:text-[48px]">
-            Do Canva à lista de convidados em poucos minutos
+            Do seu design aos convites prontos, em poucos minutos
           </h2>
           <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
             Sem duplicar o design 150 vezes, sem escrever nome a nome, sem refazer tudo por causa de um erro na morada.

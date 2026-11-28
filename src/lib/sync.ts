@@ -53,6 +53,9 @@ export async function currentUserId(): Promise<string | null> {
 
 export async function createEvent(name: string): Promise<string> {
   const { data, error } = await db().from("events").insert({ name: name.slice(0, 200) || "O meu evento" }).select("id").single();
+  if (error?.message.includes("event_limit")) {
+    throw new Error("A sua conta já tem 2 eventos. Apague um em «Os meus eventos» para guardar este.");
+  }
   if (error || !data) fail("Não foi possível criar o evento", error);
   return data.id;
 }
@@ -205,4 +208,21 @@ export async function fetchLinkTokens(eventId: string): Promise<Record<string, s
     );
   }
   return body.tokens;
+}
+
+export async function renameEvent(eventId: string, name: string): Promise<void> {
+  const { error } = await db().from("events").update({ name: name.slice(0, 200) }).eq("id", eventId);
+  if (error) fail("Não foi possível mudar o nome do evento", error);
+}
+
+/** Deletes an event from the account: its design file, then the event (guests, invites and answers go with it). */
+export async function deleteEvent(eventId: string): Promise<void> {
+  const supabase = db();
+  const userId = await currentUserId();
+  if (!userId) throw new Error("Sessão terminada. Entre de novo.");
+  const folder = `${userId}/${eventId}`;
+  const { data: files } = await supabase.storage.from("designs").list(folder);
+  if (files?.length) await supabase.storage.from("designs").remove(files.map((f) => `${folder}/${f.name}`));
+  const { error } = await supabase.from("events").delete().eq("id", eventId);
+  if (error) fail("Não foi possível apagar o evento", error);
 }

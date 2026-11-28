@@ -236,7 +236,7 @@ export default function FieldPanel({
       <Group title="Texto">
         {columns && (
           <label className={ui.label}>
-            Vem da coluna
+            O que escrever
             <select
               value={field.column ?? ""}
               onChange={(e) => onChange({ column: e.target.value || null })}
@@ -258,18 +258,6 @@ export default function FieldPanel({
             <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${ui.input} mt-1.5`} />
             {!columns && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
           </label>
-        )}
-        {mapped && field.column !== LINK_COLUMN && (
-          <div className="grid grid-cols-2 gap-2">
-            <label className={ui.label}>
-              Antes do valor
-              <input value={field.prefix} placeholder="Mesa " onChange={(e) => onChange({ prefix: e.target.value })} className={`${ui.input} mt-1.5`} />
-            </label>
-            <label className={ui.label}>
-              Depois do valor
-              <input value={field.suffix} onChange={(e) => onChange({ suffix: e.target.value })} className={`${ui.input} mt-1.5`} />
-            </label>
-          </div>
         )}
       </Group>
 
@@ -333,6 +321,21 @@ export default function FieldPanel({
       {moreToggle}
       {more && (
         <div className="space-y-4 px-5 pb-5">
+          {mapped && field.column !== LINK_COLUMN && (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-2">
+                <label className={ui.label}>
+                  Antes do valor
+                  <input value={field.prefix} onChange={(e) => onChange({ prefix: e.target.value })} className={`${ui.input} mt-1.5`} />
+                </label>
+                <label className={ui.label}>
+                  Depois do valor
+                  <input value={field.suffix} onChange={(e) => onChange({ suffix: e.target.value })} className={`${ui.input} mt-1.5`} />
+                </label>
+              </div>
+              <p className={ui.hint}>Por exemplo «Mesa » antes de 4 dá «Mesa 4». Só aparece quando o convidado tem valor.</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <NumberInput label="Tamanho mínimo" suffix="pt" value={field.minSize} min={4} max={field.maxSize} onChange={(v) => onChange({ minSize: v })} />
             <NumberInput label="Espaço entre letras" value={field.letterSpacing} min={-100} max={1000} step={10} onChange={(v) => onChange({ letterSpacing: v })} />

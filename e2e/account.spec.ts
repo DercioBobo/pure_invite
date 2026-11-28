@@ -133,9 +133,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
 
   // Edits sync: remove a guest in the editor, the account follows.
   await goStep(page, "Convidados");
-  await page.getByRole("button", { name: "Ver / editar lista" }).click();
-  await page.getByRole("button", { name: "Apagar linha 3", includeHidden: true }).click({ force: true });
-  await page.getByRole("button", { name: "Concluído" }).click();
+  await page.getByRole("button", { name: "Remover Maria da Conceição", includeHidden: true }).click({ force: true });
   await expect(async () => {
     const { count } = await admin.from("guests").select("id", { count: "exact", head: true }).eq("event_id", eventId);
     expect(count).toBe(2);
@@ -151,7 +149,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await page.getByRole("button", { name: "Começar de novo" }).click();
   await expect(page.getByText("Arraste para aqui o seu convite")).toBeVisible();
   await page.getByRole("button", { name: "Abrir evento da conta" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /exemplo/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Convite 1/ }).click();
   await expect(page.locator("[data-page]")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("[data-qr]")).toHaveCount(1);
   await goStep(page, "Convidados");

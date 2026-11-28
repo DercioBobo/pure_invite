@@ -60,6 +60,7 @@ function Stepper({ step, done, onStep }: { step: Step; done: Record<Step, boolea
 }
 
 export default function TopBar({
+  projectSwitcher,
   hasDesign,
   step,
   done,
@@ -82,6 +83,8 @@ export default function TopBar({
   onUnlink,
   onSignOut,
 }: {
+  /** The open invitation's name and menu (switch, new, rename, delete). */
+  projectSwitcher?: React.ReactNode;
   hasDesign: boolean;
   step: Step;
   done: Record<Step, boolean>;
@@ -109,7 +112,15 @@ export default function TopBar({
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-6 border-b border-hairline bg-paper px-5">
-      <Wordmark />
+      <div className="flex items-center gap-2">
+        <Wordmark />
+        {projectSwitcher && (
+          <>
+            <span className="mx-1 h-6 w-px bg-hairline" aria-hidden />
+            {projectSwitcher}
+          </>
+        )}
+      </div>
       {hasDesign && <Stepper step={step} done={done} onStep={onStep} />}
 
       <div className="ml-auto flex items-center gap-2">

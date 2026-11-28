@@ -6,13 +6,9 @@ import { designFromPdfBytes, loadDesign, renderDesign, renderPdf } from "@/lib/d
 import { DEFAULT_FONT_ID, FONTS, loadFont } from "@/lib/fonts";
 import { generatePdf, makeSamplePdf } from "@/lib/generate";
 import {
-  buildGuests,
   fieldValue,
-  guessHasHeader,
   parseFile,
-  parseText,
   suggestColumn,
-  tooManyRows,
   withIds,
   type GuestList,
   type RawTable,
@@ -20,43 +16,58 @@ import {
 import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
-import { loadEventDetails, openEvent } from "@/lib/sync";
-import { clearSaved, loadSaved, saveDesign, saveProject, type GuestImport, type SavedProject } from "@/lib/storage";
+import { deleteEvent, loadEventDetails, openEvent, renameEvent } from "@/lib/sync";
+import {
+  ProjectLimitError,
+  clearProject,
+  createProject,
+  deleteProject,
+  loadProjectData,
+  loadWorkspace,
+  renameProject,
+  saveDesign,
+  saveProject,
+  setActiveProject,
+  type ProjectMeta,
+  type SavedProject,
+} from "@/lib/storage";
 import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
 import {
   CalendarHeart,
+  Download,
+  Eye,
+  List,
   Check,
   ChevronLeft,
   ChevronRight,
-  ClipboardPaste,
-  Download,
   ListChecks,
   FileDown,
-  FileSpreadsheet,
   FileText,
   LoaderCircle,
   MousePointerClick,
   QrCode,
   ScanEye,
   Sparkles,
-  TableProperties,
   Type,
   Upload,
   UploadCloud,
   X,
 } from "lucide-react";
 import TopBar, { STEPS, Wordmark, type Step } from "./TopBar";
-import { ui } from "./ui";
+import { Segmented, ui } from "./ui";
 import Welcome from "./Welcome";
 import { downloadBytes, guestTemplateWorkbook, XLSX_MIME } from "@/lib/template";
 import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
 import { useAccountSync } from "./useAccountSync";
 import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
 import GenerateDialog from "./GenerateDialog";
-import { GuestTableDialog, PasteDialog } from "./GuestDialogs";
+import GuestsTable from "./GuestsTable";
+import ImportDialog from "./ImportDialog";
+import Modal from "./Modal";
+import ProjectSwitcher from "./ProjectSwitcher";
 
 type CompareMode = "off" | "overlay" | "difference";
-type Dialog = "paste" | "table" | "generate" | "event" | "open" | null;
+type Dialog = "import" | "generate" | "event" | "open" | "rename" | "delete-project" | null;
 type Row = Record<string, string>;
 type ProjectData = Omit<SavedProject, "version" | "savedAt">;
 type SaveState = { kind: "idle" } | { kind: "saved"; at: number } | { kind: "error" };
@@ -97,7 +108,8 @@ export default function Editor() {
   const [k, setK] = useState(1); // CSS pixels per PDF point
   const [dragOver, setDragOver] = useState(false);
   const [guests, setGuests] = useState<GuestList | null>(null);
-  const [guestImport, setGuestImport] = useState<GuestImport | null>(null);
+  /** A guest file chosen outside the import dialog (opens it on the preview). */
+  const [importInitial, setImportInitial] = useState<{ raw: RawTable; source: string } | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [restored, setRestored] = useState(false);
@@ -105,7 +117,14 @@ export default function Editor() {
   const [guides, setGuides] = useState<Guides | null>(null);
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [eventId, setEventId] = useState<string | null>(null);
+  /** The open project's name (also the event's name once saved to the account). */
   const [eventName, setEventName] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const projectIdRef = useRef<string | null>(null);
+  const [guestView, setGuestView] = useState<"list" | "invite">("list");
+  const [renameValue, setRenameValue] = useState("");
+  const [alsoDeleteEvent, setAlsoDeleteEvent] = useState(false);
   /** Personal link token per guest id, once fetched from the server. */
   const [linkTokens, setLinkTokens] = useState<Record<string, string>>({});
   const [step, setStep] = useState<Step>("design");
@@ -150,6 +169,13 @@ export default function Editor() {
   const guestName = (row: Row, i: number) =>
     (nameField ? fieldValue(nameField, row) : Object.values(row).find(Boolean)) || `Convidado ${i + 1}`;
 
+  // Information messages disappear after a few seconds; errors stay until closed.
+  useEffect(() => {
+    if (notice?.kind !== "info") return;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   // Load all fonts once.
   useEffect(() => {
     Promise.all(FONTS.map((f) => loadFont(f.id)))
@@ -157,108 +183,112 @@ export default function Editor() {
       .catch((e: Error) => setNotice({ kind: "error", text: e.message }));
   }, []);
 
-  // Bring back the work saved in this browser.
+  /** Puts a project's saved work into the editor (or an empty editor). Returns what it loaded. */
+  const loadIntoEditor = useCallback((project: SavedProject | null, savedDesign: Design | null, name: string) => {
+    const fs = project ? project.fields.map(withFieldDefaults) : [];
+    const g = project?.guests ? withIds(project.guests) : null;
+    savedDesignRef.current = savedDesign;
+    skipHistoryRef.current = true; // the loaded state is the starting point, not an undo step
+    historyRef.current = { past: [], future: [], stable: fs };
+    setHistoryCounts({ undo: 0, redo: 0 });
+    nextId.current = 1 + Math.max(0, ...fs.map((f) => Number(f.id.slice(1)) || 0));
+    setDesign(savedDesign);
+    setFields(fs);
+    setGuests(g);
+    setPreviewIndex(project?.previewIndex ?? 0);
+    setEventId(project?.eventId ?? null);
+    setEventName(name);
+    setSelectedId(null);
+    setOutput(null);
+    setCompare("off");
+    setLinkTokens({});
+    setGuestView("list");
+    setStep(!savedDesign ? "design" : g ? "guests" : "fields");
+    setSaveState(project ? { kind: "saved", at: project.savedAt } : { kind: "idle" });
+    return { fields: fs, guests: g };
+  }, []);
+
+  // Bring back the work saved in this browser (the project that was open last).
   useEffect(() => {
-    loadSaved()
-      .then(({ project, design: savedDesign }) => {
-        if (savedDesign) {
-          savedDesignRef.current = savedDesign;
-          setDesign(savedDesign);
-        }
-        if (project) {
-          skipHistoryRef.current = true; // the restored state is the starting point, not an undo step
-          setFields(project.fields.map(withFieldDefaults));
-          setGuests(project.guests ? withIds(project.guests) : null);
-          setEventId(project.eventId ?? null);
-          setEventName(project.eventName ?? null);
-          setGuestImport(project.guestImport);
-          setPreviewIndex(project.previewIndex);
-          nextId.current = 1 + Math.max(0, ...project.fields.map((f) => Number(f.id.slice(1)) || 0));
-          setStep(!savedDesign ? "design" : project.guests ? "guests" : "fields");
-          if (savedDesign || project.fields.length || project.guests) {
-            setSaveState({ kind: "saved", at: project.savedAt });
-            setNotice({ kind: "info", text: `Recuperámos o seu trabalho (guardado ${formatSavedAt(project.savedAt)}).` });
-          }
+    loadWorkspace()
+      .then((w) => {
+        projectIdRef.current = w.activeId;
+        setProjects(w.projects);
+        setProjectId(w.activeId);
+        const name = w.projects.find((p) => p.id === w.activeId)?.name ?? "Convite 1";
+        loadIntoEditor(w.project, w.design, name);
+        if (w.design || w.project?.fields.length || w.project?.guests) {
+          setNotice({ kind: "info", text: `Recuperámos «${name}» (guardado ${formatSavedAt(w.project?.savedAt ?? Date.now())}).` });
         }
       })
       .catch(() => setNotice({ kind: "error", text: "Não foi possível ler o trabalho guardado neste navegador." }))
       .finally(() => setRestored(true));
-  }, []);
+  }, [loadIntoEditor]);
 
   // Save the design file only when it changes (it can be large).
   useEffect(() => {
     if (!restored || design === savedDesignRef.current) return;
     savedDesignRef.current = design;
-    saveDesign(design).catch(() => setSaveState({ kind: "error" }));
+    const id = projectIdRef.current;
+    if (id) saveDesign(id, design).catch(() => setSaveState({ kind: "error" }));
   }, [design, restored]);
 
-  const flushSave = useCallback(() => {
+  const flushSave = useCallback(async () => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
     const data = pendingRef.current;
-    if (!data) return;
+    const id = projectIdRef.current;
+    if (!data || !id) return;
     pendingRef.current = null;
-    saveProject(data)
-      .then((at) => setSaveState({ kind: "saved", at }))
-      .catch(() => setSaveState({ kind: "error" }));
+    try {
+      const at = await saveProject(id, data);
+      setSaveState({ kind: "saved", at });
+      setProjects((ps) => ps.map((p) => (p.id === id ? { ...p, updatedAt: at } : p)));
+    } catch {
+      setSaveState({ kind: "error" });
+    }
   }, []);
 
   // Save fields and guests 1 s after the last change.
   useEffect(() => {
     if (!restored) return;
-    pendingRef.current = { fields, guests, guestImport, previewIndex, eventId, eventName };
+    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName };
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flushSave, 1000);
-  }, [fields, guests, guestImport, previewIndex, eventId, eventName, restored, flushSave]);
+  }, [fields, guests, previewIndex, eventId, eventName, restored, flushSave]);
 
   // Save straight away when the tab is hidden or closed; warn if a save is still pending.
   useEffect(() => {
-    const onVisibility = () => document.visibilityState === "hidden" && flushSave();
+    const onVisibility = () => document.visibilityState === "hidden" && void flushSave();
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       if (pendingRef.current) {
-        flushSave();
+        void flushSave();
         e.preventDefault();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", flushSave);
+    const onHide = () => void flushSave();
+    window.addEventListener("pagehide", onHide);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", flushSave);
+      window.removeEventListener("pagehide", onHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [flushSave]);
 
   async function startOver() {
-    if (!window.confirm("Apagar o design, os campos e a lista de convidados guardados neste navegador?")) return;
+    if (!window.confirm("Apagar o design, os textos e a lista de convidados deste convite?")) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     pendingRef.current = null;
     try {
-      await clearSaved();
+      if (projectIdRef.current) await clearProject(projectIdRef.current);
     } catch {
       setNotice({ kind: "error", text: "Não foi possível apagar o trabalho guardado." });
       return;
     }
-    savedDesignRef.current = null;
-    nextId.current = 1;
-    historyRef.current = { past: [], future: [], stable: [] };
-    skipHistoryRef.current = true;
-    setHistoryCounts({ undo: 0, redo: 0 });
-    setDesign(null);
-    setFields([]);
-    setGuests(null);
-    setGuestImport(null);
-    setPreviewIndex(0);
-    setSelectedId(null);
-    setOutput(null);
-    setCompare("off");
+    loadIntoEditor(null, null, eventName || "Convite");
     setNotice(null);
-    setSaveState({ kind: "idle" });
-    setEventId(null);
-    setEventName(null);
-    setLinkTokens({});
-    setStep("design");
   }
 
   // Fit the page to the available space.
@@ -316,43 +346,112 @@ export default function Editor() {
   async function saveToAccount() {
     if (!design) return;
     const name = eventName || design.name.replace(/\.[^.]+$/, "") || "O meu evento";
-    setEventName(name);
+    setProjectName(name);
     await account.saveToAccount(name);
   }
 
+  /** Renames the open project (and its event in the account, if linked). */
+  function setProjectName(name: string) {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!clean) return;
+    setEventName(clean);
+    const id = projectIdRef.current;
+    if (id) void renameProject(id, clean).then(setProjects);
+    if (account.userId && eventId) void renameEvent(eventId, clean).catch(() => {});
+  }
+
   async function openFromAccount(id: string) {
-    if (!eventId && (design || guests) && !window.confirm("Substituir o trabalho aberto neste navegador pelo evento da conta?")) return;
+    // Already open in the other invitation? Just switch to it.
+    for (const p of projects) {
+      if (p.id === projectId) continue;
+      const other = await loadProjectData(p.id);
+      if (other.project?.eventId === id) {
+        setDialog(null);
+        await switchProject(p.id);
+        return;
+      }
+    }
+    if (
+      eventId !== id &&
+      (design || guests) &&
+      !window.confirm(`Abrir este evento em «${eventName ?? "este convite"}»? O que está aberto agora é substituído (se estiver na conta, continua guardado lá).`)
+    )
+      return;
     setDialog(null);
     setNotice({ kind: "info", text: "A abrir o evento…" });
     try {
       const [r, details] = await Promise.all([openEvent(id), loadEventDetails(id)]);
-      skipHistoryRef.current = true;
-      historyRef.current = { past: [], future: [], stable: r.fields };
-      setHistoryCounts({ undo: 0, redo: 0 });
-      nextId.current = 1 + Math.max(0, ...r.fields.map((f) => Number(f.id.slice(1)) || 0));
-      setDesign(r.design);
-      setFields(r.fields);
-      setGuests(r.guests);
-      setGuestImport(null);
-      setPreviewIndex(0);
-      setSelectedId(null);
-      setOutput(null);
-      setCompare("off");
-      setLinkTokens({});
-      setEventId(id);
-      setEventName(details.name);
+      const loaded = loadIntoEditor(
+        { version: 1, savedAt: Date.now(), fields: r.fields, guests: r.guests, guestImport: null, previewIndex: 0, eventId: id },
+        r.design,
+        details.name,
+      );
+      setProjectName(details.name);
       setStep("generate");
-      account.markSynced(id, r.design, r.fields, r.guests);
-      setNotice({ kind: "info", text: `Evento “${details.name}” aberto.` });
+      account.markSynced(id, r.design, loaded.fields, loaded.guests);
+      setNotice({ kind: "info", text: `Evento «${details.name}» aberto.` });
     } catch (e) {
       setNotice({ kind: "error", text: (e as Error).message });
     }
   }
 
+  // ---- projects (up to two invitations) ----
+  async function switchProject(id: string) {
+    await flushSave();
+    if (account.userId && eventId) await account.syncNow().catch(() => {});
+    await setActiveProject(id);
+    const { project, design: d } = await loadProjectData(id);
+    projectIdRef.current = id;
+    setProjectId(id);
+    const name = projects.find((p) => p.id === id)?.name ?? "Convite";
+    const loaded = loadIntoEditor(project, d, name);
+    if (project?.eventId) account.markSynced(project.eventId, d, loaded.fields, loaded.guests);
+    setNotice({ kind: "info", text: `Aberto: «${name}».` });
+  }
+
+  async function newProject() {
+    try {
+      await flushSave();
+      if (account.userId && eventId) await account.syncNow().catch(() => {});
+      const created = await createProject();
+      setProjects(created.projects);
+      projectIdRef.current = created.activeId;
+      setProjectId(created.activeId);
+      loadIntoEditor(null, null, created.projects.find((p) => p.id === created.activeId)?.name ?? "Convite");
+      setNotice({ kind: "info", text: "Novo convite criado. Comece por escolher o design." });
+    } catch (e) {
+      setNotice({ kind: "error", text: e instanceof ProjectLimitError ? e.message : "Não foi possível criar o convite." });
+    }
+  }
+
+  async function deleteCurrentProject() {
+    const id = projectIdRef.current;
+    if (!id) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    pendingRef.current = null;
+    if (alsoDeleteEvent && eventId) {
+      try {
+        await deleteEvent(eventId);
+      } catch (e) {
+        setNotice({ kind: "error", text: (e as Error).message });
+        return;
+      }
+    }
+    const next = await deleteProject(id);
+    setProjects(next.projects);
+    projectIdRef.current = next.activeId;
+    setProjectId(next.activeId);
+    const { project, design: d } = await loadProjectData(next.activeId);
+    const loaded = loadIntoEditor(project, d, next.projects.find((p) => p.id === next.activeId)?.name ?? "Convite 1");
+    if (project?.eventId) account.markSynced(project.eventId, d, loaded.fields, loaded.guests);
+    setDialog(null);
+    setAlsoDeleteEvent(false);
+    setNotice({ kind: "info", text: "Convite apagado." });
+  }
+
   function unlinkFromAccount() {
     if (!window.confirm("Desligar este trabalho da conta? O evento continua guardado na conta; as próximas alterações ficam só neste navegador.")) return;
     setEventId(null);
-    setEventName(null);
     setLinkTokens({});
   }
 
@@ -576,42 +675,125 @@ export default function Editor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory, compare]);
 
-  /** Builds the guest list from imported cells and points fields at matching columns. */
-  function applyGuests(raw: RawTable, hasHeader: boolean, source: string) {
-    const list = buildGuests(raw, hasHeader);
-    if (list.rows.length === 0) {
-      setNotice({ kind: "error", text: "Não encontrei convidados nessa lista." });
-      return;
-    }
-    setGuestImport({ raw, hasHeader, source });
-    setGuests(list);
-    setStep("guests");
-    setPreviewIndex(0);
-    markStep();
-    setFields((fs) =>
-      fs.map((f) => ({
-        ...f,
-        column: f.column && list.columns.includes(f.column) ? f.column : suggestColumn(f.label, list.columns),
-      })),
-    );
-    setNotice(
-      tooManyRows(raw, hasHeader)
-        ? { kind: "info", text: `A lista tem mais de ${list.rows.length} linhas; foram importadas as primeiras ${list.rows.length}.` }
-        : null,
-    );
+  /**
+   * Points fields at matching columns, and makes sure the guest's name shows on the
+   * invitation: links the first text field to the name column, or adds a name field.
+   */
+  function withNameMapping(fs: Field[], columns: string[], nameCol?: string): Field[] {
+    const col = nameCol ?? suggestColumn("Nome", columns) ?? columns[0];
+    let next = fs.map((f) => {
+      if (f.kind !== "text") return f;
+      const column = f.column && (columns.includes(f.column) || f.column === LINK_COLUMN) ? f.column : suggestColumn(f.label, columns);
+      return column === f.column ? f : { ...f, column };
+    });
+    if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN)) return next;
+    const firstText = next.find((f) => f.kind === "text" && !f.column);
+    if (firstText) return next.map((f) => (f.id === firstText.id ? { ...f, column: col } : f));
+    if (!design) return next;
+    const w = Math.min(240, design.widthPt * 0.7);
+    const h = 44;
+    next = [
+      ...next,
+      withFieldDefaults({
+        id: `f${nextId.current++}`,
+        label: "Nome",
+        text: "",
+        column: col,
+        x: (design.widthPt - w) / 2,
+        y: design.heightPt * 0.45 - h / 2,
+        w,
+        h,
+        fontId: DEFAULT_FONT_ID,
+        maxSize: 30,
+        minSize: 10,
+        color: "#3b2f2f",
+        align: "center",
+      }),
+    ];
+    return next;
   }
 
-  function importRaw(raw: RawTable, source: string) {
-    applyGuests(raw, guessHasHeader(raw), source);
+  /** The column that holds each guest's name. */
+  const listNameColumn = guests ? (nameField?.column ?? suggestColumn("Nome", guests.columns) ?? guests.columns[0]) : "Nome";
+
+  /** A new guest list from the table or an import; makes sure the name shows on the invitation. */
+  function changeGuests(list: GuestList | null) {
+    const columnsChanged = !guests || !list || list.columns.join("\u0000") !== guests.columns.join("\u0000");
+    setGuests(list);
+    if (list && columnsChanged) {
+      const mapped = withNameMapping(fields, list.columns, list.columns.includes(listNameColumn) ? listNameColumn : undefined);
+      if (mapped.length !== fields.length || mapped.some((f, i) => f !== fields[i])) {
+        markStep();
+        setFields(mapped);
+      }
+    }
+  }
+
+  function renameColumn(from: string, to: string) {
+    if (!guests) return;
+    setGuests({
+      ...guests,
+      columns: guests.columns.map((c) => (c === from ? to : c)),
+      rows: guests.rows.map((r) => {
+        const { [from]: value, ...rest } = r;
+        return { ...rest, [to]: value ?? "" };
+      }),
+    });
+    if (fields.some((f) => f.column === from)) {
+      markStep();
+      setFields((fs) => fs.map((f) => (f.column === from ? { ...f, column: to } : f)));
+    }
+  }
+
+  function deleteColumn(column: string) {
+    if (!guests || guests.columns.length < 2) return;
+    setGuests({
+      ...guests,
+      columns: guests.columns.filter((c) => c !== column),
+      rows: guests.rows.map((r) => {
+        const rest = { ...r };
+        delete rest[column];
+        return rest;
+      }),
+    });
+    if (fields.some((f) => f.column === column)) {
+      markStep();
+      setFields((fs) => fs.map((f) => (f.column === column ? { ...f, column: null } : f)));
+    }
+  }
+
+  function importDone(list: GuestList, summary: { added: number; duplicates: number; replaced: boolean }) {
+    const before = summary.replaced ? 0 : guestCount;
+    changeGuests(list);
+    setPreviewIndex(before);
+    setDialog(null);
+    setImportInitial(null);
+    setStep("guests");
+    setGuestView("list");
+    const word = summary.added === 1 ? "convidado" : "convidados";
+    setNotice({
+      kind: "info",
+      text: `${summary.added} ${word} ${summary.replaced ? (summary.added === 1 ? "importado" : "importados") : summary.added === 1 ? "juntado à lista" : "juntados à lista"}.${
+        summary.duplicates ? ` ${summary.duplicates} ${summary.duplicates === 1 ? "nome repetido ficou" : "nomes repetidos ficaram"} de fora.` : ""
+      }`,
+    });
   }
 
   async function openGuestFile(file: File) {
     try {
-      importRaw(parseFile(new Uint8Array(await file.arrayBuffer())), file.name);
+      const raw = parseFile(new Uint8Array(await file.arrayBuffer()));
+      setImportInitial({ raw, source: file.name });
+      setStep("guests");
+      setDialog("import");
     } catch (e) {
       setNotice({ kind: "error", text: (e as Error).message || "Não foi possível ler a lista." });
     }
   }
+
+  const openStep = (s: Step) => {
+    setStep(s);
+    if (s === "guests") setGuestView("list");
+  };
 
   const isGuestFile = (f: File) => /\.(csv|txt|tsv|xlsx|xls|ods)$/i.test(f.name);
 
@@ -743,7 +925,23 @@ export default function Editor() {
         hasDesign={!!design}
         step={step}
         done={stepDone}
-        onStep={setStep}
+        onStep={openStep}
+        projectSwitcher={
+          <ProjectSwitcher
+            projects={projects}
+            activeId={projectId}
+            onSwitch={(id) => void switchProject(id)}
+            onNew={() => void newProject()}
+            onRename={() => {
+              setRenameValue(eventName ?? "");
+              setDialog("rename");
+            }}
+            onDelete={() => {
+              setAlsoDeleteEvent(false);
+              setDialog("delete-project");
+            }}
+          />
+        }
         canUndo={historyCounts.undo > 0}
         canRedo={historyCounts.redo > 0}
         onUndo={undo}
@@ -766,12 +964,12 @@ export default function Editor() {
       {notice && (
         <div
           role="status"
-          className={`fixed left-1/2 top-20 z-40 flex max-w-[min(640px,90vw)] -translate-x-1/2 items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-float ${
+          className={`pointer-events-none fixed bottom-6 left-1/2 z-40 flex max-w-[min(640px,90vw)] -translate-x-1/2 items-start gap-3 rounded-2xl px-4 py-3 text-sm shadow-float ${
             notice.kind === "error" ? "bg-danger text-white" : "bg-ink text-paper"
           }`}
         >
           <span className="flex-1">{notice.text}</span>
-          <button onClick={() => setNotice(null)} className="shrink-0 opacity-70 hover:opacity-100" aria-label="Fechar aviso">
+          <button onClick={() => setNotice(null)} className="pointer-events-auto shrink-0 opacity-70 hover:opacity-100" aria-label="Fechar aviso">
             <X size={16} />
           </button>
         </div>
@@ -832,9 +1030,9 @@ export default function Editor() {
                     <Sparkles size={16} /> Usar convite de exemplo
                   </button>
                   <div className="rounded-2xl bg-linen/60 p-4 text-[13px] leading-relaxed text-ink/80">
-                    <p className="font-semibold text-ink">Dica do Canva</p>
+                    <p className="font-semibold text-ink">Para imprimir bem</p>
                     <p className="mt-1">
-                      Exporte como «PDF para impressão». O texto e as imagens ficam nítidos em qualquer tamanho, também quando imprimir.
+                      Sempre que possível, use o convite em PDF: o texto e as imagens ficam nítidos em qualquer tamanho.
                     </p>
                   </div>
                 </>
@@ -891,95 +1089,38 @@ export default function Editor() {
               )}
 
               {step === "guests" && (
-                <>
-                  {!guests ? (
-                    <div className="space-y-2">
-                      <button
-                        onClick={() => guestFileRef.current?.click()}
-                        className="flex w-full items-start gap-3 rounded-2xl border border-hairline bg-white p-4 text-left transition-colors hover:border-wine/40"
-                      >
-                        <FileSpreadsheet size={22} className="mt-0.5 shrink-0 text-wine" />
-                        <span>
-                          <span className="block text-sm font-semibold">Importar Excel / CSV</span>
-                          <span className={`${ui.hint} block`}>A primeira linha pode ter os títulos (Nome, Mesa…).</span>
-                        </span>
-                      </button>
-                      <button
-                        onClick={() => setDialog("paste")}
-                        className="flex w-full items-start gap-3 rounded-2xl border border-hairline bg-white p-4 text-left transition-colors hover:border-wine/40"
-                      >
-                        <ClipboardPaste size={22} className="mt-0.5 shrink-0 text-wine" />
-                        <span>
-                          <span className="block text-sm font-semibold">Colar lista</span>
-                          <span className={`${ui.hint} block`}>Copie do Excel ou do Google Sheets, ou escreva um nome por linha.</span>
-                        </span>
-                      </button>
-                      <button
-                        onClick={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)}
-                        className="flex w-full items-start gap-3 rounded-2xl p-4 text-left transition-colors hover:bg-linen/60"
-                      >
-                        <Download size={20} className="mt-0.5 shrink-0 text-muted" />
-                        <span>
-                          <span className="block text-sm font-semibold">Descarregar modelo Excel</span>
-                          <span className={`${ui.hint} block`}>Uma lista pronta a preencher, com exemplos e instruções.</span>
-                        </span>
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="rounded-2xl border border-hairline bg-white p-4" data-guest-count={guestCount}>
-                        <p className="flex items-baseline gap-2">
-                          <span className="font-display text-[40px] font-semibold leading-none text-wine [font-variant-numeric:lining-nums]">{guestCount}</span>
-                          <span className="text-sm font-medium">{guestCount === 1 ? "convidado" : "convidados"}</span>
-                        </p>
-                        <p className="mt-1 truncate text-xs text-muted">{guestImport?.source ?? "Da conta"}</p>
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {guests.columns.map((c) => (
-                            <span
-                              key={c}
-                              className={`rounded-full px-2.5 py-0.5 text-xs ${mappedColumns.includes(c) ? "bg-wine-soft text-wine" : "bg-linen text-ink/70"}`}
-                            >
-                              {c}
-                            </span>
-                          ))}
-                        </div>
-                        {guestImport && (
-                          <label className="mt-3 flex items-center gap-2 text-[13px] text-ink/80">
-                            <input
-                              type="checkbox"
-                              checked={guestImport.hasHeader}
-                              onChange={(e) => applyGuests(guestImport.raw, e.target.checked, guestImport.source)}
-                              className="h-4 w-4 accent-wine"
-                            />
-                            A primeira linha tem os títulos
-                          </label>
-                        )}
-                      </div>
-                      <button onClick={() => setDialog("table")} className={`${ui.secondary} w-full`}>
-                        <TableProperties size={16} /> Ver / editar lista
-                      </button>
-                      <div className="flex gap-1">
-                        <button onClick={() => guestFileRef.current?.click()} className={`${ui.ghost} flex-1 px-2 text-[13px]`}>
-                          Importar outra
-                        </button>
-                        <button onClick={() => setDialog("paste")} className={`${ui.ghost} flex-1 px-2 text-[13px]`}>
-                          Colar lista
-                        </button>
-                      </div>
-                      <button
-                        onClick={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)}
-                        className={`${ui.ghost} w-full text-[13px]`}
-                      >
-                        <Download size={14} /> Descarregar modelo Excel
-                      </button>
-                      {fields.length > 0 && !fields.some((f) => f.column && f.column !== LINK_COLUMN) && (
-                        <p className="rounded-2xl bg-wine-soft p-3 text-[13px] text-wine">
-                          Nenhum texto usa a lista ainda. Selecione o texto do nome e escolha a coluna em «Vem da coluna».
-                        </p>
-                      )}
-                    </>
-                  )}
-                </>
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-hairline bg-white p-4" data-guest-count={guestCount}>
+                    <p className="flex items-baseline gap-2">
+                      <span className="font-display text-[40px] font-semibold leading-none text-wine [font-variant-numeric:lining-nums]">{guestCount}</span>
+                      <span className="text-sm font-medium">{guestCount === 1 ? "convidado" : "convidados"}</span>
+                    </p>
+                    <p className={`${ui.hint} mt-1`}>Cada linha é um convite.</p>
+                  </div>
+                  <Segmented<"list" | "invite">
+                    label="Ver"
+                    value={guestView}
+                    onChange={setGuestView}
+                    options={[
+                      { value: "list", label: (<><List size={15} /> Lista</>) },
+                      { value: "invite", label: (<><Eye size={15} /> Convite</>) },
+                    ]}
+                  />
+                  <button onClick={() => setDialog("import")} className={`${ui.secondary} w-full`}>
+                    <Upload size={16} /> Importar convidados
+                  </button>
+                  <button onClick={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)} className={`${ui.ghost} w-full`}>
+                    <Download size={16} /> Modelo Excel
+                  </button>
+                  <div className="rounded-2xl bg-linen/60 p-4 text-[13px] leading-relaxed text-ink/80">
+                    <p className="font-semibold text-ink">Na lista</p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                      <li>Enter passa ao convidado seguinte.</li>
+                      <li>Cole vários nomes de uma vez numa célula.</li>
+                      <li>Clique no título de uma coluna para lhe mudar o nome.</li>
+                    </ul>
+                  </div>
+                </div>
               )}
 
               {step === "generate" && (
@@ -1059,12 +1200,12 @@ export default function Editor() {
                   Começar de novo
                 </button>
               ) : (
-                <button onClick={() => setStep(STEPS[stepIndex - 1].id)} className={`${ui.ghost} px-2`}>
+                <button onClick={() => openStep(STEPS[stepIndex - 1].id)} className={`${ui.ghost} px-2`}>
                   <ChevronLeft size={16} /> Voltar
                 </button>
               )}
               {nextStep && (
-                <button onClick={() => setStep(nextStep)} className={ui.primary}>
+                <button onClick={() => openStep(nextStep)} className={ui.primary}>
                   Continuar <ChevronRight size={16} />
                 </button>
               )}
@@ -1091,6 +1232,24 @@ export default function Editor() {
             else if (f) openFile(f);
           }}
         >
+          {design && step === "guests" && guestView === "list" && (
+            <div className="absolute inset-0 z-20 bg-paper" data-guest-table>
+              <GuestsTable
+                guests={guests}
+                nameColumn={listNameColumn}
+                usedColumns={mappedColumns}
+                previewIndex={guests ? previewAt : null}
+                onChange={changeGuests}
+                onRenameColumn={renameColumn}
+                onDeleteColumn={deleteColumn}
+                onPreview={(i) => {
+                  setPreviewIndex(i);
+                  setGuestView("invite");
+                }}
+                onImport={() => setDialog("import")}
+              />
+            </div>
+          )}
           {design && guests && (
             <div className="absolute left-1/2 top-5 z-10 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-hairline bg-paper/95 p-1 text-sm shadow-float backdrop-blur">
               <button
@@ -1302,7 +1461,7 @@ export default function Editor() {
         </main>
 
         {/* Right: settings of the selected field (only when one is selected) */}
-        {selected && (
+        {selected && !(step === "guests" && guestView === "list") && (
           <aside key={selected.id} className="pi-slide-in flex w-[320px] shrink-0 flex-col border-l border-hairline bg-paper">
             <div className="flex items-center gap-3 border-b border-hairline px-5 py-4">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-wine-soft text-wine">
@@ -1344,20 +1503,95 @@ export default function Editor() {
         </div>
       )}
 
-      {dialog === "paste" && (
-        <PasteDialog
-          onClose={() => setDialog(null)}
-          onImport={(text) => {
+      {dialog === "import" && (
+        <ImportDialog
+          existing={guests}
+          nameColumn={guests ? listNameColumn : null}
+          initial={importInitial}
+          onImport={importDone}
+          onTemplate={() => downloadBytes(guestTemplateWorkbook(), "modelo-convidados.xlsx", XLSX_MIME)}
+          onClose={() => {
             setDialog(null);
-            importRaw(parseText(text), "Lista colada");
+            setImportInitial(null);
           }}
         />
       )}
-      {dialog === "table" && guests && (
-        <GuestTableDialog guests={guests} mappedColumns={mappedColumns} onChange={setGuests} onClose={() => setDialog(null)} />
+      {dialog === "rename" && (
+        <Modal
+          title="Mudar o nome"
+          description="Só para si: ajuda a distinguir os seus convites."
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button className={ui.ghost} onClick={() => setDialog(null)}>
+                Cancelar
+              </button>
+              <button
+                className={ui.primary}
+                disabled={!renameValue.trim()}
+                onClick={() => {
+                  setProjectName(renameValue);
+                  setDialog(null);
+                }}
+              >
+                Guardar
+              </button>
+            </>
+          }
+        >
+          <label className={ui.label}>
+            Nome do convite
+            <input
+              autoFocus
+              value={renameValue}
+              maxLength={120}
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && renameValue.trim()) {
+                  setProjectName(renameValue);
+                  setDialog(null);
+                }
+              }}
+              placeholder="Ex.: Casamento Ana & João"
+              className={`${ui.input} mt-1.5 py-2.5 text-[15px]`}
+            />
+          </label>
+        </Modal>
+      )}
+      {dialog === "delete-project" && (
+        <Modal
+          title={`Apagar «${eventName ?? "este convite"}»?`}
+          description="O design, os textos e a lista de convidados deste convite saem deste navegador."
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button className={ui.ghost} onClick={() => setDialog(null)}>
+                Cancelar
+              </button>
+              <button className={`${ui.primary} bg-danger hover:bg-danger/90`} onClick={() => void deleteCurrentProject()}>
+                Apagar convite
+              </button>
+            </>
+          }
+        >
+          {account.userId && eventId ? (
+            <label className="flex gap-3 rounded-2xl border border-hairline p-4 text-sm">
+              <input type="checkbox" className="mt-0.5" checked={alsoDeleteEvent} onChange={(e) => setAlsoDeleteEvent(e.target.checked)} />
+              <span>
+                <span className="block font-medium">Apagar também da conta</span>
+                <span className="mt-0.5 block text-muted">
+                  Inclui as respostas dos convidados, e os links deixam de funcionar. Se não marcar, pode voltar a abrir o evento em «Os meus
+                  eventos».
+                </span>
+              </span>
+            </label>
+          ) : (
+            <p className="text-sm text-muted">Esta ação não pode ser desfeita.</p>
+          )}
+        </Modal>
       )}
       {dialog === "event" && eventId && (
-        <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={(d) => setEventName(d.name)} />
+        <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={(d) => setProjectName(d.name)} />
       )}
       {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />}
       {dialog === "generate" && design && guests && (

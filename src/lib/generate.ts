@@ -184,7 +184,7 @@ export async function generateBatch(
   return { bytes, fileName: `${base}.zip`, mime: "application/zip" };
 }
 
-/** A simple A5 sample invitation so the editor can be tried without a Canva file. */
+/** A simple A5 sample invitation so the editor can be tried without a design of their own. */
 export async function makeSamplePdf(fonts: FontSet): Promise<Uint8Array> {
   const doc = await newDoc();
   const W = 419.53;
