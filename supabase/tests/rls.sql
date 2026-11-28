@@ -17,6 +17,7 @@ declare
   n        int;
   j        jsonb;
   checks   int := 0;
+  i        int;
 begin
   -- ---------------------------------------------------------------- fixtures (as postgres)
   insert into auth.users (id, email, aud, role)
@@ -191,6 +192,14 @@ begin
   j := public.submit_rsvp(token, 'no', 2);
   if (j -> 'rsvp' ->> 'companions')::int <> 0 then raise exception 'FAIL: "not attending" has no companions'; end if;
   checks := checks + 3;
+
+  -- A link cannot change its answer endlessly: after 20 changes in 10 minutes it is refused.
+  for i in 1..30 loop
+    j := public.submit_rsvp(token, case when i % 2 = 0 then 'yes' else 'no' end);
+    exit when j ->> 'error' = 'too_many';
+  end loop;
+  if j ->> 'error' is distinct from 'too_many' then raise exception 'FAIL: rapid answer changes are throttled'; end if;
+  checks := checks + 1;
 
   execute 'reset role';
   update public.events set rsvp_deadline = now() - interval '1 day' where id = event_a;

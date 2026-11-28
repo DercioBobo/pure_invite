@@ -210,7 +210,7 @@ export async function makeSamplePdf(fonts: FontSet): Promise<Uint8Array> {
   }
   centre("para celebrar connosco o nosso casamento", serif, 11, H - 300);
   centre("Ana & João", script, 40, H - 360, gold);
-  centre("Sábado, 14 de Março de 2027 · 16h00", serif, 11, H - 410);
+  centre("Sábado, 13 de Março de 2027 · 16h00", serif, 11, H - 410);
   centre("Jardim Tunduru, Maputo", serif, 11, H - 428);
   centre("Mesa", serif, 10, 110);
   return doc.save();
