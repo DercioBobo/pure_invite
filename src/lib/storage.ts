@@ -19,6 +19,9 @@ export interface SavedProject {
   guests: GuestList | null;
   guestImport: GuestImport | null;
   previewIndex: number;
+  /** Event in the host's account this work is linked to (null = only in this browser). */
+  eventId?: string | null;
+  eventName?: string | null;
 }
 
 let store: UseStore | null = null;

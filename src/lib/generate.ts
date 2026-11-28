@@ -1,8 +1,9 @@
-import { PDFDocument, PDFFont, PDFImage, rgb, setCharacterSpacing } from "pdf-lib";
+import { PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, rgb, setCharacterSpacing } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
 import { fileNames, valuesFor } from "./guests";
 import { layoutField, toPdfY } from "./layout";
+import { LINK_COLUMN, layoutQr } from "./qr";
 import type { Design, Field, FontSet } from "./types";
 
 type PdfLibFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
@@ -11,6 +12,21 @@ export function hexToRgb(hex: string) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   const n = m ? parseInt(m[1], 16) : 0;
   return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+/** Makes a rectangle of the page (PDF coordinates) open a web link when tapped. */
+function addLink(doc: PDFDocument, page: PDFPage, rect: [number, number, number, number], url: string) {
+  if (!/^https?:\/\//.test(url)) return;
+  const annot = doc.context.register(
+    doc.context.obj({
+      Type: "Annot",
+      Subtype: "Link",
+      Rect: rect,
+      Border: [0, 0, 0],
+      A: { Type: "Action", S: "URI", URI: PDFString.of(url) },
+    }),
+  );
+  page.node.addAnnot(annot);
 }
 
 async function newDoc() {
@@ -66,6 +82,19 @@ export class InviteWriter {
     }
 
     for (const field of fields) {
+      if (field.kind === "qr") {
+        const url = values[field.id];
+        if (!url) continue; // no link for this guest (e.g. not saved to the account)
+        const q = layoutQr(url, field);
+        const top = originY + toPdfY(pageHeight, q.y);
+        if (field.qrBackground) {
+          page.drawRectangle({ x: originX + q.x, y: top - q.size, width: q.size, height: q.size, color: rgb(1, 1, 1) });
+        }
+        page.drawSvgPath(q.path, { x: originX + q.x, y: top, scale: q.module, color: hexToRgb(field.color) });
+        addLink(out, page, [originX + q.x, top - q.size, originX + q.x + q.size, top], url);
+        continue;
+      }
+
       const loaded = this.fonts[field.fontId];
       if (!loaded) throw new Error(`Font not loaded: ${field.fontId}`);
 
@@ -80,13 +109,12 @@ export class InviteWriter {
 
       if (L.spacing) page.pushOperators(setCharacterSpacing(L.spacing));
       for (const line of L.lines) {
-        page.drawText(line.text, {
-          x: originX + line.x,
-          y: originY + toPdfY(pageHeight, line.baseline),
-          size: L.size,
-          font: pdfFont,
-          color: hexToRgb(field.color),
-        });
+        const baseY = originY + toPdfY(pageHeight, line.baseline);
+        page.drawText(line.text, { x: originX + line.x, y: baseY, size: L.size, font: pdfFont, color: hexToRgb(field.color) });
+        if (field.column === LINK_COLUMN) {
+          const { ascent, descent } = loaded.font;
+          addLink(out, page, [originX + line.x, baseY + descent * L.scale, originX + line.x + line.width, baseY + ascent * L.scale], values[field.id]);
+        }
       }
       if (L.spacing) page.pushOperators(setCharacterSpacing(0));
     }

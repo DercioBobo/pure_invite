@@ -3,6 +3,7 @@ import type { Font } from "@pdf-lib/fontkit";
 export type Align = "left" | "center" | "right";
 export type VAlign = "top" | "middle" | "bottom";
 export type Fit = "shrink" | "wrap";
+export type FieldKind = "text" | "qr";
 
 /**
  * A text field placed on the design.
@@ -11,6 +12,8 @@ export type Fit = "shrink" | "wrap";
  */
 export interface Field {
   id: string;
+  /** "text" draws the value; "qr" draws a QR code of the guest's personal link. */
+  kind: FieldKind;
   label: string;
   /** Fixed text, or the preview text while no guest list is loaded. */
   text: string;
@@ -36,10 +39,14 @@ export interface Field {
   fit: Fit;
   maxLines: number;
   lineHeight: number;
+  /** QR only: white square behind the code so it scans on dark designs. */
+  qrBackground: boolean;
 }
 
 /** Defaults for options added after the first version (old saves lack them). */
 export const FIELD_DEFAULTS = {
+  kind: "text",
+  qrBackground: true,
   vAlign: "middle",
   prefix: "",
   suffix: "",

@@ -13,21 +13,26 @@ import {
   parseText,
   suggestColumn,
   tooManyRows,
-  valuesFor,
+  withIds,
   type GuestList,
   type RawTable,
 } from "@/lib/guests";
 import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
+import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
+import { loadEventDetails, openEvent } from "@/lib/sync";
 import { clearSaved, loadSaved, saveDesign, saveProject, type GuestImport, type SavedProject } from "@/lib/storage";
 import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
 import AccountMenu from "./AccountMenu";
+import AccountPanel from "./AccountPanel";
+import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
+import { useAccountSync } from "./useAccountSync";
 import FieldPanel, { MIN_BOX, toMm } from "./FieldPanel";
 import GenerateDialog from "./GenerateDialog";
 import { GuestTableDialog, PasteDialog } from "./GuestDialogs";
 
 type CompareMode = "off" | "overlay" | "difference";
-type Dialog = "paste" | "table" | "generate" | null;
+type Dialog = "paste" | "table" | "generate" | "event" | "open" | null;
 type Row = Record<string, string>;
 type ProjectData = Omit<SavedProject, "version" | "savedAt">;
 type SaveState = { kind: "idle" } | { kind: "saved"; at: number } | { kind: "error" };
@@ -42,6 +47,7 @@ interface Drag {
 
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const origin = () => (typeof window === "undefined" ? "" : window.location.origin);
 
 function formatSavedAt(at: number) {
   const d = new Date(at);
@@ -74,6 +80,10 @@ export default function Editor() {
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
   const [guides, setGuides] = useState<Guides | null>(null);
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const [eventId, setEventId] = useState<string | null>(null);
+  const [eventName, setEventName] = useState<string | null>(null);
+  /** Personal link token per guest id, once fetched from the server. */
+  const [linkTokens, setLinkTokens] = useState<Record<string, string>>({});
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLCanvasElement>(null);
@@ -98,11 +108,19 @@ export default function Editor() {
   const guestCount = guests?.rows.length ?? 0;
   const previewAt = Math.min(previewIndex, Math.max(0, guestCount - 1));
   const previewRow: Row | null = guests?.rows[previewAt] ?? null;
+  const previewToken = guests ? linkTokens[guests.ids[previewAt]] : undefined;
+  // The previewed guest plus their link (real once fetched, otherwise a same-length placeholder).
+  const viewRow = useMemo(
+    () => (previewRow ? { ...previewRow, [LINK_COLUMN]: previewToken ? `${origin()}/r/${previewToken}` : placeholderLink(origin()) } : null),
+    [previewRow, previewToken],
+  );
+  const needsLinks = fields.some((f) => f.kind === "qr" || f.column === LINK_COLUMN);
   const stale =
     output !== null && (output.fields !== fields || output.design !== design || output.row !== previewRow);
   const mappedColumns = fields.flatMap((f) => (f.column ? [f.column] : []));
   // The field used to name guests in the switcher: the selected one if mapped, else the first mapped.
-  const nameField = (selected?.column ? selected : null) ?? fields.find((f) => f.column) ?? null;
+  const isNameSource = (f: Field | null) => !!f && f.kind === "text" && !!f.column && f.column !== LINK_COLUMN;
+  const nameField = (isNameSource(selected) ? selected : null) ?? fields.find(isNameSource) ?? null;
   const guestName = (row: Row, i: number) =>
     (nameField ? fieldValue(nameField, row) : Object.values(row).find(Boolean)) || `Convidado ${i + 1}`;
 
@@ -124,7 +142,9 @@ export default function Editor() {
         if (project) {
           skipHistoryRef.current = true; // the restored state is the starting point, not an undo step
           setFields(project.fields.map(withFieldDefaults));
-          setGuests(project.guests);
+          setGuests(project.guests ? withIds(project.guests) : null);
+          setEventId(project.eventId ?? null);
+          setEventName(project.eventName ?? null);
           setGuestImport(project.guestImport);
           setPreviewIndex(project.previewIndex);
           nextId.current = 1 + Math.max(0, ...project.fields.map((f) => Number(f.id.slice(1)) || 0));
@@ -159,10 +179,10 @@ export default function Editor() {
   // Save fields and guests 1 s after the last change.
   useEffect(() => {
     if (!restored) return;
-    pendingRef.current = { fields, guests, guestImport, previewIndex };
+    pendingRef.current = { fields, guests, guestImport, previewIndex, eventId, eventName };
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flushSave, 1000);
-  }, [fields, guests, guestImport, previewIndex, restored, flushSave]);
+  }, [fields, guests, guestImport, previewIndex, eventId, eventName, restored, flushSave]);
 
   // Save straight away when the tab is hidden or closed; warn if a save is still pending.
   useEffect(() => {
@@ -208,6 +228,9 @@ export default function Editor() {
     setCompare("off");
     setNotice(null);
     setSaveState({ kind: "idle" });
+    setEventId(null);
+    setEventName(null);
+    setLinkTokens({});
   }
 
   // Fit the page to the available space.
@@ -249,10 +272,100 @@ export default function Editor() {
     const map: Record<string, TextLayout> = {};
     for (const f of fields) {
       const lf = fonts[f.fontId];
-      if (lf) map[f.id] = layoutField(lf.font, f, fieldValue(f, previewRow));
+      if (lf && f.kind === "text") map[f.id] = layoutField(lf.font, f, fieldValue(f, viewRow));
     }
     return map;
-  }, [fields, fonts, previewRow]);
+  }, [fields, fonts, viewRow]);
+
+  /** What each field shows for the previewed guest (QR fields: their link, or a placeholder). */
+  const previewValues = (): Record<string, string> =>
+    Object.fromEntries(
+      fields.map((f) => [f.id, f.kind === "qr" ? fieldValue(f, viewRow) || placeholderLink(origin()) : fieldValue(f, viewRow)]),
+    );
+
+  const account = useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf: guestName });
+
+  async function saveToAccount() {
+    if (!design) return;
+    const name = eventName || design.name.replace(/\.[^.]+$/, "") || "O meu evento";
+    setEventName(name);
+    await account.saveToAccount(name);
+  }
+
+  async function openFromAccount(id: string) {
+    if (!eventId && (design || guests) && !window.confirm("Substituir o trabalho aberto neste navegador pelo evento da conta?")) return;
+    setDialog(null);
+    setNotice({ kind: "info", text: "A abrir o evento…" });
+    try {
+      const [r, details] = await Promise.all([openEvent(id), loadEventDetails(id)]);
+      skipHistoryRef.current = true;
+      historyRef.current = { past: [], future: [], stable: r.fields };
+      setHistoryCounts({ undo: 0, redo: 0 });
+      nextId.current = 1 + Math.max(0, ...r.fields.map((f) => Number(f.id.slice(1)) || 0));
+      setDesign(r.design);
+      setFields(r.fields);
+      setGuests(r.guests);
+      setGuestImport(null);
+      setPreviewIndex(0);
+      setSelectedId(null);
+      setOutput(null);
+      setCompare("off");
+      setLinkTokens({});
+      setEventId(id);
+      setEventName(details.name);
+      account.markSynced(id, r.design, r.fields, r.guests);
+      setNotice({ kind: "info", text: `Evento “${details.name}” aberto.` });
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+    }
+  }
+
+  function unlinkFromAccount() {
+    if (!window.confirm("Desligar este trabalho da conta? O evento continua guardado na conta; as próximas alterações ficam só neste navegador.")) return;
+    setEventId(null);
+    setEventName(null);
+    setLinkTokens({});
+  }
+
+  /** Rows for batch generation: adds each guest's personal link when the design uses it. */
+  async function prepareRows(): Promise<Row[]> {
+    if (!guests) return [];
+    if (!needsLinks) return guests.rows;
+    if (!account.userId || !eventId) {
+      throw new Error("Este design tem um QR code ou link: guarde primeiro o evento na conta (secção “Conta”, à esquerda).");
+    }
+    const tokens = await account.getLinkTokens();
+    setLinkTokens(tokens);
+    return guests.rows.map((r, i) => {
+      const t = tokens[guests.ids[i]];
+      return { ...r, [LINK_COLUMN]: t ? `${origin()}/r/${t}` : "" };
+    });
+  }
+
+  const addQrField = () => {
+    if (!design) return;
+    const size = 72; // about 2.5 cm
+    const n = nextId.current++;
+    const field = withFieldDefaults({
+      id: `f${n}`,
+      kind: "qr",
+      label: "QR code",
+      text: "",
+      x: (design.widthPt - size) / 2,
+      y: Math.max(0, design.heightPt - size - 48),
+      w: size,
+      h: size,
+      fontId: DEFAULT_FONT_ID,
+      maxSize: 12,
+      minSize: 6,
+      color: "#1c1917",
+      align: "center",
+    });
+    markStep();
+    setFields((fs) => [...fs, field]);
+    setSelectedId(field.id);
+    setCompare("off");
+  };
 
   const updateField = (id: string, patch: Partial<Field>) =>
     setFields((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
@@ -496,7 +609,7 @@ export default function Editor() {
     setBusy(true);
     setNotice(null);
     try {
-      const bytes = await generatePdf(design, fields, fonts, valuesFor(fields, previewRow));
+      const bytes = await generatePdf(design, fields, fonts, previewValues());
       const url = URL.createObjectURL(new Blob([bytes.slice()], { type: "application/pdf" }));
       setOutput({ url, bytes, fields, design, row: previewRow });
       setCompare("difference");
@@ -666,6 +779,18 @@ export default function Editor() {
       <div className="flex min-h-0 flex-1">
         {/* Left: design and field list */}
         <aside className="w-60 shrink-0 space-y-5 overflow-y-auto border-r border-stone-200 bg-white p-4">
+          <AccountPanel
+            userId={account.userId}
+            eventId={eventId}
+            eventName={eventName}
+            status={account.status}
+            hasDesign={!!design}
+            onSave={saveToAccount}
+            onOpen={() => setDialog("open")}
+            onDetails={() => setDialog("event")}
+            onRetry={() => void account.syncNow()}
+            onUnlink={unlinkFromAccount}
+          />
           <section className="space-y-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Design</h2>
             <button
@@ -706,7 +831,16 @@ export default function Editor() {
 
           {design && (
             <section className="space-y-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Campos</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-stone-500">Campos</h2>
+                <button
+                  onClick={addQrField}
+                  className="rounded-md px-2 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                  title="Um QR code que abre a página pessoal de cada convidado"
+                >
+                  + QR code
+                </button>
+              </div>
               {fields.length === 0 && (
                 <p className="text-sm text-stone-500">Clique em qualquer sítio do design para adicionar um campo.</p>
               )}
@@ -726,7 +860,11 @@ export default function Editor() {
                       {layouts[f.id]?.overflow ? (
                         <span className="text-xs text-red-600">não cabe</span>
                       ) : (
-                        f.column && <span className="truncate pl-2 text-xs text-stone-400">{f.column}</span>
+                        (f.kind === "qr" || f.column) && (
+                          <span className="truncate pl-2 text-xs text-stone-400">
+                            {f.kind === "qr" || f.column === LINK_COLUMN ? "link" : f.column}
+                          </span>
+                        )
                       )}
                     </button>
                   </li>
@@ -761,20 +899,22 @@ export default function Editor() {
                   e.target.value = "";
                 }}
               />
-              {guests && guestImport && (
+              {guests && (
                 <div className="space-y-2 rounded-lg bg-stone-50 p-3 text-sm">
                   <p>
                     <span className="font-medium">{guestCount} convidados</span>
-                    <span className="block truncate text-xs text-stone-500">{guestImport.source}</span>
+                    <span className="block truncate text-xs text-stone-500">{guestImport?.source ?? "Da conta"}</span>
                   </p>
-                  <label className="flex items-center gap-2 text-xs text-stone-600">
-                    <input
-                      type="checkbox"
-                      checked={guestImport.hasHeader}
-                      onChange={(e) => applyGuests(guestImport.raw, e.target.checked, guestImport.source)}
-                    />
-                    A primeira linha tem os títulos
-                  </label>
+                  {guestImport && (
+                    <label className="flex items-center gap-2 text-xs text-stone-600">
+                      <input
+                        type="checkbox"
+                        checked={guestImport.hasHeader}
+                        onChange={(e) => applyGuests(guestImport.raw, e.target.checked, guestImport.source)}
+                      />
+                      A primeira linha tem os títulos
+                    </label>
+                  )}
                   <p className="text-xs text-stone-500">Colunas: {guests.columns.join(", ")}</p>
                   <button onClick={() => setDialog("table")} className="text-xs font-medium text-rose-700 underline">
                     Ver / editar lista
@@ -878,6 +1018,15 @@ export default function Editor() {
                 viewBox={`0 0 ${design.widthPt} ${design.heightPt}`}
               >
                 {fields.map((f) => {
+                  if (f.kind === "qr") {
+                    const q = layoutQr(fieldValue(f, viewRow) || placeholderLink(origin()), f);
+                    return (
+                      <g key={f.id} data-qr={f.id}>
+                        {f.qrBackground && <rect x={q.x} y={q.y} width={q.size} height={q.size} fill="#ffffff" />}
+                        <path d={q.path} transform={`translate(${q.x} ${q.y}) scale(${q.module})`} fill={f.color} />
+                      </g>
+                    );
+                  }
                   const L = layouts[f.id];
                   if (!L) return null;
                   return (
@@ -899,6 +1048,7 @@ export default function Editor() {
               {output && compare !== "off" && (
                 <canvas
                   ref={outRef}
+                  data-output
                   className="pointer-events-none absolute inset-0"
                   style={{
                     width: design.widthPt * k,
@@ -922,7 +1072,7 @@ export default function Editor() {
                 {showBoxes &&
                   fields.map((f) => {
                     const isSel = f.id === selectedId;
-                    const over = layouts[f.id]?.overflow;
+                    const over = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : layouts[f.id]?.overflow;
                     return (
                       <div
                         key={f.id}
@@ -1008,12 +1158,19 @@ export default function Editor() {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === "event" && eventId && (
+        <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={(d) => setEventName(d.name)} />
+      )}
+      {dialog === "open" && (
+        <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />
+      )}
       {dialog === "generate" && design && guests && (
         <GenerateDialog
           design={design}
           fields={fields}
           fonts={fonts}
           guests={guests}
+          prepareRows={prepareRows}
           onClose={() => setDialog(null)}
           onShowGuest={(i) => {
             setPreviewIndex(i);

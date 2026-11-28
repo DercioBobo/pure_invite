@@ -199,6 +199,7 @@ export type Database = {
           opened_at: string | null
           status: string
           token_hash: string
+          token_version: number
           updated_at: string
         }
         Insert: {
@@ -209,6 +210,7 @@ export type Database = {
           opened_at?: string | null
           status?: string
           token_hash: string
+          token_version?: number
           updated_at?: string
         }
         Update: {
@@ -219,6 +221,7 @@ export type Database = {
           opened_at?: string | null
           status?: string
           token_hash?: string
+          token_version?: number
           updated_at?: string
         }
         Relationships: [

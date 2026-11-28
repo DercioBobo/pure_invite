@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { LINK_COLUMN } from "./qr";
 import type { Field } from "./types";
 
 /** Raw cells as imported, before deciding whether the first row is a header. */
@@ -7,6 +8,16 @@ export type RawTable = string[][];
 export interface GuestList {
   columns: string[];
   rows: Record<string, string>[];
+  /** Stable id per row (same order as rows): keeps a guest's personal link when the list is edited. */
+  ids: string[];
+}
+
+export const newGuestId = () => crypto.randomUUID();
+
+/** Lists saved before ids existed get them now. */
+export function withIds(list: Omit<GuestList, "ids"> & { ids?: string[] }): GuestList {
+  const ids = list.ids && list.ids.length === list.rows.length ? list.ids : list.rows.map(() => newGuestId());
+  return { ...list, ids };
 }
 
 const MAX_ROWS = 5000;
@@ -126,7 +137,7 @@ export function buildGuests(raw: RawTable, hasHeader: boolean): GuestList {
   });
 
   const rows = body.map((r) => Object.fromEntries(keep.map((i, n) => [columns[n], r[i] ?? ""])));
-  return { columns, rows };
+  return { columns, rows, ids: rows.map(() => newGuestId()) };
 }
 
 export function tooManyRows(raw: RawTable, hasHeader: boolean): boolean {
@@ -160,6 +171,7 @@ export function suggestColumn(fieldLabel: string, columns: string[]): string | n
 
 /** The text a field shows for one guest: their cell if mapped, otherwise the field's own text. */
 export function fieldValue(field: Field, row: Record<string, string> | null): string {
+  if (field.kind === "qr") return row?.[LINK_COLUMN] ?? "";
   if (field.column && row) return row[field.column] ?? "";
   return field.text;
 }

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { FONTS } from "@/lib/fonts";
 import { PT_PER_MM, type TextLayout } from "@/lib/layout";
+import { LINK_COLUMN, LINK_COLUMN_LABEL, MIN_QR_PT } from "@/lib/qr";
 import type { Align, Field, Fit, VAlign } from "@/lib/types";
 
 export const MIN_BOX = 12; // pt
@@ -107,6 +108,62 @@ export default function FieldPanel({
     />
   );
 
+  if (field.kind === "qr") {
+    const tooSmall = Math.min(field.w, field.h) < MIN_QR_PT;
+    return (
+      <div className="space-y-4">
+        <Section title="QR code">
+          <p className="text-xs text-stone-600">
+            Cada convite recebe um QR code diferente, que abre a página pessoal do convidado para responder. No PDF, tocar no
+            código também abre o link.
+          </p>
+          <label className="block text-xs text-stone-600">
+            Nome do campo
+            <input value={field.label} onChange={(e) => onChange({ label: e.target.value })} className={`${input} mt-1`} />
+          </label>
+          <label className="block text-xs text-stone-600">
+            Cor
+            <div className="mt-1 flex gap-2">
+              <input
+                type="color"
+                value={field.color}
+                onChange={(e) => onChange({ color: e.target.value })}
+                className="h-9 w-10 rounded border border-stone-300"
+              />
+              <input
+                value={field.color}
+                onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && onChange({ color: e.target.value })}
+                className={input}
+              />
+            </div>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-stone-600">
+            <input type="checkbox" checked={field.qrBackground} onChange={(e) => onChange({ qrBackground: e.target.checked })} />
+            Fundo branco (recomendado em designs escuros)
+          </label>
+          <p className="text-xs text-stone-400">Use uma cor escura sobre fundo claro: códigos claros ou com pouco contraste não leem bem.</p>
+        </Section>
+        <Section title="Tamanho e posição">
+          <NumberInput
+            label="Tamanho (mm)"
+            value={toMm(Math.min(field.w, field.h))}
+            min={toMm(MIN_BOX)}
+            step={1}
+            onChange={(v) => onChange({ w: v * PT_PER_MM, h: v * PT_PER_MM })}
+          />
+          {tooSmall && <p className="text-xs text-red-600">Abaixo de 2 cm o código pode não ser lido por todos os telemóveis.</p>}
+          <div className="grid grid-cols-2 gap-2">
+            {mmInput("x", "X (mm)")}
+            {mmInput("y", "Y (mm)")}
+          </div>
+        </Section>
+        <button onClick={onDelete} className="w-full rounded-lg px-3 py-2 text-sm text-red-700 hover:bg-red-50">
+          Apagar campo
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <Section title="Conteúdo">
@@ -129,6 +186,7 @@ export default function FieldPanel({
                   {c}
                 </option>
               ))}
+              <option value={LINK_COLUMN}>{LINK_COLUMN_LABEL}</option>
             </select>
           </label>
         )}

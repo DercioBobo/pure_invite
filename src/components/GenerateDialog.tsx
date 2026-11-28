@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BatchOptions } from "@/lib/generate";
 import { fileNames, valuesFor, type GuestList } from "@/lib/guests";
+import { LINK_COLUMN } from "@/lib/qr";
 import { layoutField } from "@/lib/layout";
 import type { Design, Field, FontSet } from "@/lib/types";
 import type { GenerateMessage, GenerateRequest } from "@/workers/generate.worker";
@@ -25,6 +26,7 @@ export default function GenerateDialog({
   fields,
   fonts,
   guests,
+  prepareRows,
   onShowGuest,
   onClose,
 }: {
@@ -32,10 +34,12 @@ export default function GenerateDialog({
   fields: Field[];
   fonts: FontSet;
   guests: GuestList;
+  /** Rows to generate (adds each guest's personal link when the design needs it). */
+  prepareRows: () => Promise<Record<string, string>[]>;
   onShowGuest: (index: number) => void;
   onClose: () => void;
 }) {
-  const nameColumn = fields.find((f) => f.column)?.column ?? guests.columns[0] ?? "";
+  const nameColumn = fields.find((f) => f.column && f.column !== LINK_COLUMN)?.column ?? guests.columns[0] ?? "";
   const [format, setFormat] = useState<BatchOptions["format"]>("zip");
   const [pattern, setPattern] = useState(nameColumn ? `{${nameColumn}}` : "convite-{n}");
   const [status, setStatus] = useState<Status>({ phase: "idle" });
@@ -54,11 +58,12 @@ export default function GenerateDialog({
   const issues = useMemo(() => {
     const list: Issue[] = [];
     const seen = new Map<string, number>();
-    const mapped = fields.filter((f) => f.column);
+    const mapped = fields.filter((f) => f.column && f.column !== LINK_COLUMN);
     guests.rows.forEach((row, index) => {
       const name = (nameColumn && row[nameColumn]) || `Convidado ${index + 1}`;
       const values = valuesFor(fields, row);
       for (const f of fields) {
+        if (f.kind === "qr" || f.column === LINK_COLUMN) continue; // links are added at generation
         const font = fonts[f.fontId]?.font;
         if (f.column && !values[f.id]) list.push({ index, name, problem: `“${f.label}” está vazio` });
         else if (font && layoutField(font, f, values[f.id]).overflow)
@@ -76,8 +81,16 @@ export default function GenerateDialog({
   const overflowCount = issues.filter((i) => i.problem.includes("não cabe")).length;
   const examples = useMemo(() => fileNames(pattern, guests.rows.slice(0, 3)), [pattern, guests.rows]);
 
-  function start() {
+  async function start() {
     workerRef.current?.terminate();
+    setStatus({ phase: "running", done: 0, total: guests.rows.length });
+    let rows: Record<string, string>[];
+    try {
+      rows = await prepareRows();
+    } catch (e) {
+      setStatus({ phase: "error", message: (e as Error).message });
+      return;
+    }
     const worker = new Worker(new URL("../workers/generate.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
     const t0 = performance.now();
@@ -110,7 +123,7 @@ export default function GenerateDialog({
       design,
       fields,
       fontBytes: Object.fromEntries(usedFonts.map((id) => [id, fonts[id].bytes])),
-      rows: guests.rows,
+      rows,
       options: { format, pattern },
     };
     worker.postMessage(request);

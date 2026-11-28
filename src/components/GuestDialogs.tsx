@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { GuestList } from "@/lib/guests";
+import { newGuestId, type GuestList } from "@/lib/guests";
 import Modal, { btn } from "./Modal";
 
 export function PasteDialog({ onImport, onClose }: { onImport: (text: string) => void; onClose: () => void }) {
@@ -58,9 +58,14 @@ export function GuestTableDialog({
 
   const setCell = (i: number, col: string, value: string) =>
     onChange({ ...guests, rows: guests.rows.map((r, j) => (j === i ? { ...r, [col]: value } : r)) });
-  const removeRow = (i: number) => onChange({ ...guests, rows: guests.rows.filter((_, j) => j !== i) });
+  const removeRow = (i: number) =>
+    onChange({ ...guests, rows: guests.rows.filter((_, j) => j !== i), ids: guests.ids.filter((_, j) => j !== i) });
   const addRow = () => {
-    onChange({ ...guests, rows: [...guests.rows, Object.fromEntries(guests.columns.map((c) => [c, ""]))] });
+    onChange({
+      ...guests,
+      rows: [...guests.rows, Object.fromEntries(guests.columns.map((c) => [c, ""]))],
+      ids: [...guests.ids, newGuestId()],
+    });
     setPage(Math.floor(guests.rows.length / PAGE));
   };
 
