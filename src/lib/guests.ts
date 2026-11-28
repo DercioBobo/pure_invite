@@ -1,0 +1,197 @@
+import * as XLSX from "xlsx";
+import type { Field } from "./types";
+
+/** Raw cells as imported, before deciding whether the first row is a header. */
+export type RawTable = string[][];
+
+export interface GuestList {
+  columns: string[];
+  rows: Record<string, string>[];
+}
+
+const MAX_ROWS = 5000;
+
+const clean = (v: unknown) => (v == null ? "" : String(v).replace(/\s+/g, " ").trim());
+
+/** Lowercase, no accents, letters/digits only: "Nº Mesa" → "nmesa". */
+export function normalize(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+// ---------------------------------------------------------------- parsing
+
+/** Minimal RFC 4180 parser: quoted fields, "" escapes, newlines inside quotes. */
+export function parseDelimited(text: string, sep: string): RawTable {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"' && cell === "") {
+      quoted = true;
+    } else if (ch === sep) {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.map((r) => r.map(clean));
+}
+
+/** Text pasted from Excel/Google Sheets (tabs) or a CSV with ; or , separators. */
+export function parseText(text: string): RawTable {
+  const head = text.replace(/^﻿/, "").split(/\r?\n/).slice(0, 10).join("\n");
+  const count = (c: string) => head.split(c).length - 1;
+  const sep = count("\t") > 0 ? "\t" : count(";") > count(",") ? ";" : ",";
+  return parseDelimited(text.replace(/^﻿/, ""), sep);
+}
+
+/** Excel saves CSV as Windows-1252 in Portuguese locales; try UTF-8 first. */
+export function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+export function parseFile(bytes: Uint8Array): RawTable {
+  const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b; // .xlsx / .ods
+  const isOle = bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0; // .xls
+  if (isZip || isOle) {
+    const wb = XLSX.read(bytes, { type: "array" });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    if (!ws) throw new Error("O ficheiro Excel não tem folhas.");
+    const table = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: false, defval: "" });
+    return table.map((r) => r.map(clean));
+  }
+  return parseText(decodeText(bytes));
+}
+
+// ---------------------------------------------------------------- building
+
+const HEADER_WORDS = [
+  "nome", "name", "convidado", "convidados", "guest", "apelido", "mesa", "table",
+  "email", "telefone", "telemovel", "celular", "phone", "whatsapp", "grupo", "mensagem", "titulo",
+];
+
+/** Guess whether the first row holds column names. */
+export function guessHasHeader(raw: RawTable): boolean {
+  const first = raw.find((r) => r.some((c) => c !== ""));
+  if (!first) return false;
+  const cells = first.filter((c) => c !== "");
+  if (cells.some((c) => HEADER_WORDS.some((w) => normalize(c).startsWith(w)))) return true;
+  // Several distinct, non-numeric labels also look like a header.
+  return cells.length > 1 && new Set(cells).size === cells.length && cells.every((c) => !/^\d/.test(c));
+}
+
+export function buildGuests(raw: RawTable, hasHeader: boolean): GuestList {
+  const nonEmpty = raw.filter((r) => r.some((c) => c !== ""));
+  const width = Math.max(0, ...nonEmpty.map((r) => r.length));
+  const header = hasHeader ? (nonEmpty[0] ?? []) : [];
+  const body = (hasHeader ? nonEmpty.slice(1) : nonEmpty).slice(0, MAX_ROWS);
+
+  const keep: number[] = [];
+  for (let i = 0; i < width; i++) {
+    if (header[i] || body.some((r) => (r[i] ?? "") !== "")) keep.push(i);
+  }
+
+  const seen = new Map<string, number>();
+  const columns = keep.map((i, n) => {
+    const base = header[i] || (keep.length === 1 && !hasHeader ? "Nome" : `Coluna ${n + 1}`);
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count > 1 ? `${base} (${count})` : base;
+  });
+
+  const rows = body.map((r) => Object.fromEntries(keep.map((i, n) => [columns[n], r[i] ?? ""])));
+  return { columns, rows };
+}
+
+export function tooManyRows(raw: RawTable, hasHeader: boolean): boolean {
+  return raw.filter((r) => r.some((c) => c !== "")).length - (hasHeader ? 1 : 0) > MAX_ROWS;
+}
+
+// ---------------------------------------------------------------- mapping
+
+const SYNONYMS = [
+  ["nome", "name", "convidado", "convidados", "guest", "nomecompleto", "fullname", "nomes"],
+  ["mesa", "table", "nmesa", "numeromesa", "mesas"],
+  ["email", "correio", "mail"],
+  ["telefone", "telemovel", "celular", "phone", "whatsapp", "contacto", "contato"],
+  ["mensagem", "message", "nota", "dedicatoria"],
+  ["titulo", "title", "tratamento"],
+];
+
+/** Suggests the guest-list column that best matches a field's name. */
+export function suggestColumn(fieldLabel: string, columns: string[]): string | null {
+  const label = normalize(fieldLabel);
+  if (!label) return null;
+  const exact = columns.find((c) => normalize(c) === label);
+  if (exact) return exact;
+  const group = SYNONYMS.find((g) => g.includes(label));
+  if (group) {
+    const hit = columns.find((c) => group.includes(normalize(c)));
+    if (hit) return hit;
+  }
+  return columns.find((c) => normalize(c).includes(label) || (normalize(c) && label.includes(normalize(c)))) ?? null;
+}
+
+/** The text a field shows for one guest: their cell if mapped, otherwise the field's own text. */
+export function fieldValue(field: Field, row: Record<string, string> | null): string {
+  if (field.column && row) return row[field.column] ?? "";
+  return field.text;
+}
+
+export function valuesFor(fields: Field[], row: Record<string, string> | null): Record<string, string> {
+  return Object.fromEntries(fields.map((f) => [f.id, fieldValue(f, row)]));
+}
+
+// ---------------------------------------------------------------- file names
+
+const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f]/g;
+
+/**
+ * "{Nome} - Mesa {Mesa}" → "Maria Machava - Mesa 4.pdf".
+ * Tokens are column names; {n} is the guest's number. Names are made unique.
+ */
+export function fileNames(pattern: string, rows: Record<string, string>[]): string[] {
+  const used = new Map<string, number>();
+  const pad = String(rows.length).length;
+  return rows.map((row, i) => {
+    const n = String(i + 1).padStart(pad, "0");
+    let name = pattern
+      .replace(/\{([^}]+)\}/g, (_, key: string) => (key === "n" ? n : (row[key] ?? "")))
+      .replace(ILLEGAL, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^[.\s-]+|[.\s-]+$/g, "")
+      .slice(0, 100);
+    if (!name) name = `convite-${n}`;
+    const key = name.toLowerCase();
+    const count = (used.get(key) ?? 0) + 1;
+    used.set(key, count);
+    return `${count > 1 ? `${name} (${count})` : name}.pdf`;
+  });
+}
