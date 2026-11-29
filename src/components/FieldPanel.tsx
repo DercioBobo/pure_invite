@@ -1,5 +1,6 @@
 "use client";
 
+import { isLink, mapUrl } from "@/lib/maps";
 import { AlignCenter, AlignLeft, AlignRight, ChevronDown, ImageUp, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { fieldShows } from "@/lib/guests";
@@ -239,7 +240,8 @@ export default function FieldPanel({
   if (field.kind === "image")
     return <ImagePanel field={field} onChange={onChange} moreToggle={moreToggle} more={more} mmInput={mmInput} deleteButton={deleteButton} visibility={visibility} />;
 
-  const mapped = !!(columns && field.column && !field.link);
+  const isVenue = field.map !== undefined;
+  const mapped = !!(columns && field.column && !field.link && !isVenue);
   const usedSize = layout && layout.lines.length > 0 ? layout.size : null;
 
   return (
@@ -250,7 +252,7 @@ export default function FieldPanel({
             O link pessoal de cada convidado fica por trás deste texto. No PDF, tocar nele abre a página do convidado.
           </p>
         )}
-        {columns && !field.link && (
+        {columns && !field.link && !isVenue && (
           <label className={ui.label}>
             O que escrever
             <select
@@ -271,10 +273,35 @@ export default function FieldPanel({
         )}
         {!mapped && (
           <label className={ui.label}>
-            {columns || field.link ? "Texto" : "Texto de exemplo"}
+            {columns || field.link || isVenue ? "Texto" : "Texto de exemplo"}
             <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${ui.input} mt-1.5`} />
-            {!columns && !field.link && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
+            {!columns && !field.link && !isVenue && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
           </label>
+        )}
+        {isVenue && (
+          <div className="space-y-1.5">
+            <label className={ui.label}>
+              Local no mapa
+              <input
+                value={field.map ?? ""}
+                onChange={(e) => onChange({ map: e.target.value })}
+                placeholder="https://maps.app.goo.gl/… ou a morada"
+                className={`${ui.input} mt-1.5 ${field.map?.trim() ? "" : "border-wine/50"}`}
+              />
+            </label>
+            <p className={ui.hint}>
+              No Google Maps, procure o local e toque em <b>Partilhar → Copiar link</b>, depois cole aqui. Também pode escrever a morada.
+            </p>
+            {field.map?.trim() && (
+              <p className="flex items-center justify-between gap-2 text-[13px]">
+                <span className="text-muted">{isLink(field.map) ? "Link do mapa." : "Procura esta morada no Google Maps."}</span>
+                <a href={mapUrl(field.map)} target="_blank" rel="noopener noreferrer" className="font-medium text-wine underline-offset-2 hover:underline" data-map-open>
+                  Abrir
+                </a>
+              </p>
+            )}
+            <p className={ui.hint}>No PDF, tocar no texto abre o mapa.</p>
+          </div>
         )}
       </Group>
 

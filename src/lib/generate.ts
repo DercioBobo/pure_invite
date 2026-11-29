@@ -126,7 +126,7 @@ export class InviteWriter {
       for (const line of L.lines) {
         const baseY = originY + toPdfY(pageHeight, line.baseline);
         page.drawText(line.text, { x: originX + line.x, y: baseY, size: L.size, font: pdfFont, color: hexToRgb(field.color) });
-        const url = field.link ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
+        const url = field.link || field.map !== undefined ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
         if (url) {
           const { ascent, descent } = loaded.font;
           addLink(out, page, [originX + line.x, baseY + descent * L.scale, originX + line.x + line.width, baseY + ascent * L.scale], url);

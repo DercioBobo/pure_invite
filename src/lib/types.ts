@@ -46,6 +46,11 @@ export interface Field {
    * guest's personal link is behind it (clickable in the PDF).
    */
   link?: boolean;
+  /**
+   * Text only: a "Local" element. Its own text is drawn with the venue's map behind it,
+   * the same on every invite. A pasted link, or an address searched on Google Maps.
+   */
+  map?: string;
   /** QR only: white square behind the code so it scans on dark designs. */
   qrBackground: boolean;
   /** Image only: the picture as a data URL (PNG or JPEG), drawn to fit inside the box. */

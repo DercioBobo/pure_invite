@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { mapUrl } from "./maps";
 import { LINK_COLUMN } from "./qr";
 import type { Field } from "./types";
 
@@ -207,7 +208,7 @@ export const fieldsFor = (fields: Field[], row: Record<string, string> | null) =
 export function fieldValue(field: Field, row: Record<string, string> | null): string {
   if (field.kind === "qr") return row?.[LINK_COLUMN] ?? "";
   if (field.kind === "image") return "";
-  if (field.link) return field.text;
+  if (field.link || field.map !== undefined) return field.text;
   if (field.column && row) return row[field.column] ?? "";
   return field.text;
 }
@@ -220,6 +221,7 @@ export function valuesFor(fields: Field[], row: Record<string, string> | null): 
   for (const f of fields) {
     out[f.id] = fieldValue(f, row);
     if (f.link) out[linkKey(f.id)] = row?.[LINK_COLUMN] ?? "";
+    else if (f.map !== undefined) out[linkKey(f.id)] = mapUrl(f.map);
   }
   return out;
 }

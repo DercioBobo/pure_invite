@@ -12,16 +12,14 @@ test("Nr de convidados: «Válido para N pessoas», numbers only, counted from t
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
   await goStep(page, "Convite");
+  const elements = page.getByRole("region", { name: "Elementos" });
 
-  await page.getByRole("button", { name: "Nr convidados", exact: true }).click();
-  await expect(page.locator("[data-field]")).toHaveCount(1);
-  await expect(page.getByLabel("Nome do campo")).toHaveValue("Nr de convidados");
-  await expect(page.getByLabel("O que escrever")).toHaveValue("Nr de convidados");
+  // Not in the list yet: the element is not offered, and the panel says when it will be.
+  await expect(elements.getByRole("button", { name: "Nr convidados", exact: true })).toHaveCount(0);
+  await expect(page.locator("[data-more-elements]")).toContainText("Nr de convidados");
 
-  // The list has a Pessoas column; typing a guest still adds the name to the invitation.
-  await goStep(page, "Convidados");
-  await expect(table(page).getByRole("columnheader", { name: /Nr de convidados/ })).toBeVisible();
-  await table(page).getByLabel("Novo convidado", { exact: true }).fill("Família Sitoe");
+  // A list with the column: an empty cell counts from the name; numbers only.
+  await pasteGuests(page, "Nome\tMesa\tNr de convidados\nFamília Sitoe\t\t\n");
   await guestCount(page, 1);
   const seats = table(page).getByLabel("Nr de convidados, linha 1");
   await expect(seats).toHaveAttribute("data-seats-guess", "2"); // "Família" → 2 until a number is written
@@ -29,8 +27,12 @@ test("Nr de convidados: «Válido para N pessoas», numbers only, counted from t
   await expect(seats).toHaveValue(""); // numbers only
   await seats.fill("5");
   await expect(seats).toHaveValue("5");
-  await expect(page.locator("[data-field]")).toHaveCount(2);
 
+  await goStep(page, "Convite");
+  await elements.getByRole("button", { name: "Nr convidados", exact: true }).click();
+  await expect(page.getByLabel("Nome do campo")).toHaveValue("Nr de convidados");
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Nr de convidados");
+  await expect(page.locator("[data-field]")).toHaveCount(2); // the name + Nr de convidados
   await goStep(page, "Convite");
   await page.screenshot({ path: "test-results/elements-pessoas.png" });
   await goStep(page, "Convidados");
@@ -103,7 +105,7 @@ test("Mostrar em: an element only on some invites, chosen by a column", async ({
   expect(errors).toEqual([]);
 });
 
-test("Link and Mesa elements: your own text over the link, and «Mesa» once the list has tables", async ({ page }) => {
+test("Mesa and Local elements, and Link only when the invite is in the account", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/criar");
@@ -114,21 +116,27 @@ test("Link and Mesa elements: your own text over the link, and «Mesa» once the
   // No tables in the list yet: no «Mesa» element.
   await expect(elements.getByRole("button", { name: "Mesa", exact: true })).toHaveCount(0);
 
-  // Link: a text you write; the link is behind it, not a column.
-  await elements.getByRole("button", { name: "Link", exact: true }).click();
-  await expect(page.getByLabel("Nome do campo")).toHaveValue("Link");
-  await expect(page.getByLabel("O que escrever")).toHaveCount(0);
-  await expect(page.getByText("O link pessoal de cada convidado fica por trás deste texto.")).toBeVisible();
-  await page.getByLabel("Texto", { exact: true }).fill("Responder aqui");
-  await expect(page.locator("[data-field]")).toHaveAttribute("data-shows", "Responder aqui");
+  // Link: only once the invite is in the account (each guest's link comes from there).
+  await expect(elements.getByRole("button", { name: "Link", exact: true })).toHaveCount(0);
+  await expect(page.locator("[data-more-elements]")).toContainText("guardar o convite na conta");
 
-  // Guests with tables: the Link stays a text (it is not taken as the name), and «Mesa» appears.
+  // Guests with tables: «Mesa» appears.
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nRui Tembe\t\n");
   await goStep(page, "Convite");
-  await expect(page.locator("[data-field]")).toHaveCount(2); // the Link + the name added for the list
-  await expect(page.locator('[data-field][data-shows="Responder aqui"]')).toHaveCount(1);
+  await expect(page.locator("[data-field]")).toHaveCount(1); // the name added for the list
   await elements.getByRole("button", { name: "Mesa", exact: true }).click();
   await expect(page.getByLabel("O que escrever")).toHaveValue("Mesa");
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Mesa 4");
+
+  // Local: a text with the venue's map behind it; an address becomes a Google Maps search.
+  await elements.getByRole("button", { name: "Local", exact: true }).click();
+  await expect(page.getByLabel("O que escrever")).toHaveCount(0);
+  await expect(elements.getByText("Falta o local no mapa")).toBeVisible();
+  await page.getByLabel("Local no mapa").fill("Jardim Tunduru, Maputo");
+  await expect(page.locator("[data-map-open]")).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=Jardim%20Tunduru%2C%20Maputo");
+  await page.getByLabel("Local no mapa").fill("https://maps.app.goo.gl/AbC123");
+  await expect(page.locator("[data-map-open]")).toHaveAttribute("href", "https://maps.app.goo.gl/AbC123");
+  await expect(elements.getByText("Mapa do local")).toBeVisible();
+  await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Ver no mapa");
   expect(errors).toEqual([]);
 });

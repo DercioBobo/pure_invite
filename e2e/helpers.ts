@@ -15,9 +15,8 @@ export async function openMore(page: Page) {
 export async function startWithSample(page: Page, at = { x: 0.5, y: 0.41 }) {
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
-  // A new design opens on the guest list; this test places a text first.
-  await expect(page.locator("[data-guest-table]")).toBeVisible();
-  await goStep(page, "Convite");
+  // A new design opens on Convite, ready to place the name.
+  await expect(page.getByRole("navigation", { name: "Passos" }).getByRole("button", { name: "Convite", exact: true })).toHaveAttribute("aria-current", "step");
   const sheet = page.locator("[data-page]");
   await expect(sheet).toBeVisible();
   const box = (await sheet.boundingBox())!;

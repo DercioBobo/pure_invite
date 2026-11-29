@@ -75,20 +75,34 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await expectGuestCount(page, 3);
 
   await goStep(page, "Convite");
-  await page.getByRole("button", { name: "QR code", exact: true }).click();
-  await expect(page.locator("[data-qr]")).toHaveCount(1);
+  const elements = page.getByRole("region", { name: "Elementos" });
+  // No personal links before the account: no QR code or Link to add yet.
+  await expect(elements.getByRole("button", { name: "QR code", exact: true })).toHaveCount(0);
+  await expect(elements.getByRole("button", { name: "Link", exact: true })).toHaveCount(0);
 
   // Save to the account.
   await page.getByRole("button", { name: "Guardar na conta" }).click();
   await expect(page.locator('[data-sync-status="synced"]')).toBeVisible({ timeout: 30_000 });
+  await goStep(page, "Convite");
+  await expect(elements.getByRole("button", { name: "Link", exact: true })).toBeVisible(); // now each guest has a link
+  await elements.getByRole("button", { name: "QR code", exact: true }).click();
+  await expect(page.locator("[data-qr]")).toHaveCount(1);
 
   const { data: events } = await admin.from("events").select("id, name").eq("owner_id", userId);
   expect(events).toHaveLength(1);
   const eventId = events![0].id;
   const { count: guestCount } = await admin.from("guests").select("id", { count: "exact", head: true }).eq("event_id", eventId);
   expect(guestCount).toBe(3);
+  // The QR code added after saving reaches the account too.
+  await expect
+    .poll(async () => {
+      const { data } = await admin.from("designs").select("fields").eq("event_id", eventId).single();
+      return (data!.fields as { kind: string }[]).map((f) => f.kind).sort();
+    }, { timeout: 30_000 })
+    .toEqual(["qr", "text"]);
+  await expect(page.locator('[data-sync-status="synced"]')).toBeVisible({ timeout: 30_000 });
   const { data: design } = await admin.from("designs").select("storage_path, fields").eq("event_id", eventId).single();
-  expect((design!.fields as { kind: string }[]).map((f) => f.kind).sort()).toEqual(["qr", "text"]);
+  expect(design!.storage_path).toBeTruthy();
   const { data: files } = await admin.storage.from("designs").list(`${userId}/${eventId}`);
   expect(files?.map((f) => f.name)).toEqual(["design.pdf"]);
 
@@ -114,13 +128,19 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
 
   // The QR code printed in the PDF decodes to the previewed guest's link.
   await page.getByRole("button", { name: "Verificar a impressão" }).click();
-  await page.waitForTimeout(1500);
-  const pixels = await page.locator("[data-output]").evaluate((c: HTMLCanvasElement) => {
-    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-    return { data: Array.from(d.data), width: d.width, height: d.height };
-  });
-  const decoded = jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)?.data;
-  expect(decoded).toBe(links["Ana Machava.pdf"]);
+  // The check renders in the background: read the code once it is drawn.
+  await expect
+    .poll(
+      async () => {
+        const pixels = await page.locator("[data-output]").evaluate((c: HTMLCanvasElement) => {
+          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+          return { data: Array.from(d.data), width: d.width, height: d.height };
+        });
+        return jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)?.data;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(links["Ana Machava.pdf"]);
   await page.keyboard.press("Escape");
 
   // The link opens the guest's personal page.

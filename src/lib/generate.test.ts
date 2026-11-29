@@ -330,3 +330,16 @@ describe("Link element", () => {
     expect(await (await doc.getPage(1)).getAnnotations()).toEqual([]);
   });
 });
+
+describe("Local element", () => {
+  it("prints its text with the venue's map behind it, the same for every guest", async () => {
+    const { valuesFor } = await import("./guests");
+    const venue = field({ id: "m", label: "Local", text: "Ver no mapa", map: "Jardim Tunduru, Maputo", fontId: "prata", maxSize: 12 });
+    const values = valuesFor([venue], { Nome: "Ana" });
+    expect(values.m).toBe("Ver no mapa");
+    const out = await generatePdf(await sampleDesign(), [venue], fonts, values);
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    const annots = await (await doc.getPage(1)).getAnnotations();
+    expect(annots.map((a) => a.url)).toEqual(["https://www.google.com/maps/search/?api=1&query=Jardim%20Tunduru%2C%20Maputo"]);
+  });
+});
