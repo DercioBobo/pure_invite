@@ -145,7 +145,18 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   await expect(page.locator('[data-icon="map"]')).toHaveCount(1);
   await icons.getByTitle("Só o texto").click();
   await expect(page.locator('[data-icon="map"]')).toHaveCount(0);
+  // Icon and text: the icon can go before, after, above or below the text.
+  await icons.getByTitle("O ícone e o texto").click();
+  const where = page.getByRole("group", { name: "Posição do ícone" });
+  const iconBox = async () => (await page.locator('[data-icon="map"]').boundingBox())!;
+  const before = await iconBox();
+  await where.getByTitle("Em cima do texto").click();
+  const above = await iconBox();
+  expect(above.y).toBeLessThan(before.y);
+  await where.getByTitle("Depois do texto").click();
+  expect((await iconBox()).x).toBeGreaterThan(before.x);
   await icons.getByTitle("Só o ícone").click();
+  await expect(where).toHaveCount(0);
   await expect(page.locator('[data-icon="map"]')).toHaveCount(1);
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "");
   expect(errors).toEqual([]);

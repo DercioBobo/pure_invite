@@ -409,3 +409,40 @@ describe("element icons", () => {
     }
   });
 });
+
+describe("icon position", () => {
+  const font = () => fonts["prata"].font;
+  const venue = (over: Partial<Field> = {}) =>
+    field({ id: "m", text: "Ver no mapa", map: "Maputo", fontId: "prata", maxSize: 14, minSize: 6, x: 100, y: 200, w: 200, h: 60, iconMode: "both", ...over });
+
+  it("after the text: the icon follows the last line, still centred as a pair", async () => {
+    const { layoutField } = await import("./layout");
+    const L = layoutField(font(), venue({ iconPos: "right" }), "Ver no mapa");
+    const line = L.lines[0];
+    expect(L.icon!.x).toBeGreaterThan(line.x + line.width);
+    expect(line.x - 100).toBeCloseTo(300 - (L.icon!.x + L.icon!.size), 3);
+  });
+
+  it("above or below: the icon sits over / under the text, centred, inside the box", async () => {
+    const { layoutField } = await import("./layout");
+    for (const pos of ["top", "bottom"] as const) {
+      const L = layoutField(font(), venue({ iconPos: pos }), "Ver no mapa");
+      const line = L.lines[0];
+      const icon = L.icon!;
+      expect(icon.x + icon.size / 2).toBeCloseTo(line.x + line.width / 2, 3);
+      if (pos === "top") expect(icon.y + icon.size).toBeLessThan(line.baseline - L.size * 0.6);
+      else expect(icon.y).toBeGreaterThan(line.baseline);
+      expect(icon.y).toBeGreaterThanOrEqual(200 - 1e-6);
+      expect(icon.y + icon.size).toBeLessThanOrEqual(260 + 1e-6);
+    }
+  });
+
+  it("a short box: the icon above takes room, so the letters get smaller", async () => {
+    const { layoutField } = await import("./layout");
+    const short = { h: 24, maxSize: 30 };
+    const beside = layoutField(font(), venue({ ...short, iconPos: "left", w: 400 }), "Ver no mapa");
+    const above = layoutField(font(), venue({ ...short, iconPos: "top", w: 400 }), "Ver no mapa");
+    expect(above.size).toBeLessThan(beside.size);
+    expect(above.icon!.y).toBeGreaterThanOrEqual(200 - 1e-6);
+  });
+});

@@ -4,6 +4,8 @@ import type { Field } from "./types";
 
 export type IconName = "map" | "link" | "table" | "people";
 export type IconMode = "text" | "both" | "icon";
+/** Where the icon goes next to the text: before, after, above or below it. */
+export type IconPos = "left" | "right" | "top" | "bottom";
 
 /** A circle as two arcs (PDF paths have no circle command). */
 const circle = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}Z`;

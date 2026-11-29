@@ -21,8 +21,11 @@ export interface FitStyle {
   lineHeight?: number;
   /** Extra space after each letter, in 1/1000 of the font size (like Canva). */
   letterSpacing?: number;
-  /** Room kept before the first line (an icon), as a multiple of the font size. */
+  /** Room kept for an icon, as multiples of the font size: before the first line, after the last, above or below the text. */
   lead?: number;
+  trail?: number;
+  above?: number;
+  below?: number;
 }
 
 export interface LaidLine {
@@ -80,6 +83,10 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
   const maxLines = Math.max(1, Math.floor(style.maxLines ?? 2));
   const lineHeight = style.lineHeight ?? 1.2;
   const lead = style.lead ?? 0;
+  const trail = style.trail ?? 0;
+  const vRoom = (style.above ?? 0) + (style.below ?? 0);
+  // Extra width on line i of n: the icon before the first line, or after the last.
+  const extra = (i: number, n: number) => (i === 0 ? lead : 0) + (i === n - 1 ? trail : 0);
 
   // Width at size 1 pt of a run of glyphs: advances + spacing between letters.
   const measureCache = new Map<string, { adv: number; count: number }>();
@@ -96,7 +103,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     const { adv, count } = measure(s);
     return adv / upm + Math.max(0, count - 1) * ls;
   };
-  const blockHeight = (n: number, size: number) => (size * lineUnits) / upm + (n - 1) * size * lineHeight;
+  const blockHeight = (n: number, size: number) => (size * lineUnits) / upm + (n - 1) * size * lineHeight + vRoom * size;
 
   let lines: string[] = text ? [text] : [];
   let size = style.maxSize;
@@ -122,7 +129,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
       const ls_ = breakLines(s);
       return (
         ls_.length <= maxLines &&
-        ls_.every((l, i) => (unitWidth(l) + (i === 0 ? lead : 0)) * s <= box.w + 1e-6) &&
+        ls_.every((l, i) => (unitWidth(l) + extra(i, ls_.length)) * s <= box.w + 1e-6) &&
         blockHeight(ls_.length, s) <= box.h + 1e-6
       );
     };
@@ -144,9 +151,9 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     }
     lines = breakLines(size);
   } else if (text) {
-    const uw = unitWidth(text) + lead;
+    const uw = unitWidth(text) + lead + trail;
     if (uw > 0) size = Math.min(size, box.w / uw);
-    size = Math.min(size, (box.h * upm) / lineUnits);
+    size = Math.min(size, box.h / (lineUnits / upm + vRoom));
     if (size < style.minSize) {
       overflow = true;
       size = style.minSize;
@@ -163,10 +170,11 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     // Re-layout the final line exactly as pdf-lib will encode it.
     const glyphs = font.layout(lineText).glyphs;
     const width = glyphs.reduce((sum, g) => sum + g.advanceWidth * scale, 0) + Math.max(0, glyphs.length - 1) * spacing;
-    const before = i === 0 ? lead * size : 0; // the icon's room, on the first line
-    let x = box.x + (box.w - width - before) / 2;
+    const before = i === 0 ? lead * size : 0; // the icon's room, on the first line…
+    const after = i === lines.length - 1 ? trail * size : 0; // …or on the last
+    let x = box.x + (box.w - width - before - after) / 2;
     if (style.align === "left") x = box.x;
-    if (style.align === "right") x = box.x + box.w - width - before;
+    if (style.align === "right") x = box.x + box.w - width - before - after;
     x += before;
     const positions: number[] = [];
     let pen = x;
@@ -174,7 +182,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
       positions.push(pen);
       pen += g.advanceWidth * scale + spacing;
     }
-    return { text: lineText, x, baseline: top + font.ascent * scale + i * size * lineHeight, width, glyphs, positions };
+    return { text: lineText, x, baseline: top + (style.above ?? 0) * size + font.ascent * scale + i * size * lineHeight, width, glyphs, positions };
   });
 
   return { size, scale, spacing, lines: laid, overflow };
@@ -183,6 +191,9 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
 /** The icon's size and the gap after it, as multiples of the font size. */
 const ICON_EM = 1;
 const ICON_GAP = 0.32;
+/** Above or below the text, the icon is a little bigger, with a smaller gap. */
+const ICON_STACKED = 1.15;
+const ICON_STACK_GAP = 0.2;
 /** "Só ícone": the icon alone is a little bigger than the letters would be. */
 const ICON_ALONE = 1.4;
 
@@ -203,13 +214,32 @@ export function layoutField(font: Font, field: Field, rawValue: string): TextLay
     return { size: field.maxSize, scale: field.maxSize / font.unitsPerEm, spacing: 0, lines: [], overflow: false, icon: { x, y, size } };
   }
 
-  const L = layoutText(font, text, field, { ...field, lead: ICON_EM + ICON_GAP });
+  const pos = field.iconPos ?? "left";
+  const room = pos === "left" || pos === "right" ? ICON_EM + ICON_GAP : ICON_STACKED + ICON_STACK_GAP;
+  const side = { left: "lead", right: "trail", top: "above", bottom: "below" }[pos];
+  const L = layoutText(font, text, field, { ...field, [side]: room });
   const first = L.lines[0];
+  const last = L.lines[L.lines.length - 1];
   if (!first) return L;
-  const size = L.size * ICON_EM;
-  // Centred on the middle of the small letters, just before the text.
-  const middle = first.baseline - L.size * 0.36;
-  return { ...L, icon: { x: first.x - (ICON_EM + ICON_GAP) * L.size, y: middle - size / 2, size } };
+
+  if (pos === "left" || pos === "right") {
+    const size = L.size * ICON_EM;
+    // Centred on the middle of the small letters, just before the first line or after the last.
+    const line = pos === "left" ? first : last;
+    const middle = line.baseline - L.size * 0.36;
+    const x = pos === "left" ? first.x - room * L.size : last.x + last.width + ICON_GAP * L.size;
+    return { ...L, icon: { x, y: middle - size / 2, size } };
+  }
+
+  // Above or below: centred on the text (or at its side, for left / right aligned text).
+  const size = L.size * ICON_STACKED;
+  const left = Math.min(...L.lines.map((l) => l.x));
+  const right = Math.max(...L.lines.map((l) => l.x + l.width));
+  const x = field.align === "left" ? left : field.align === "right" ? right - size : (left + right) / 2 - size / 2;
+  const textTop = first.baseline - font.ascent * L.scale;
+  const textBottom = last.baseline - font.descent * L.scale; // descent is negative
+  const y = pos === "top" ? textTop - room * L.size : textBottom + ICON_STACK_GAP * L.size;
+  return { ...L, icon: { x, y, size } };
 }
 
 /** Top-left (screen/editor) y → PDF y (origin bottom-left). The one conversion. */

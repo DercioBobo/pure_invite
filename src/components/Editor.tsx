@@ -24,9 +24,9 @@ import {
 import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { fieldIcon, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
-import { mapUrl } from "@/lib/maps";
+import { eventMapOf, mapUrl } from "@/lib/maps";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
-import { deleteEvent, loadEventDetails, openEvent, renameEvent } from "@/lib/sync";
+import { deleteEvent, loadEventDetails, openEvent, renameEvent, type EventDetails } from "@/lib/sync";
 import {
   ProjectLimitError,
   clearProject,
@@ -390,6 +390,21 @@ export default function Editor() {
   const account = useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf: guestName });
   // Each guest's own link exists once the invite is saved in the account.
   const hasLinks = !!(account.userId && eventId);
+  // The venue from the account event's settings, for «Local» (only while that event is open here).
+  const [eventVenue, setEventVenue] = useState<{ eventId: string; map: string } | null>(null);
+  const eventMap = hasLinks && eventVenue?.eventId === eventId ? eventVenue.map : "";
+  useEffect(() => {
+    if (!account.userId || !eventId) return;
+    let live = true;
+    loadEventDetails(eventId).then(
+      (d) => live && setEventVenue({ eventId, map: eventMapOf(d) }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [account.userId, eventId]);
+
   /** Elementos → Adicionar is open. */
   const [adding, setAdding] = useState(false);
 
@@ -644,7 +659,7 @@ export default function Editor() {
       id: `f${nextId.current++}`,
       label: "Local",
       text: "Ver no mapa",
-      map: "",
+      map: eventMap,
       iconMode: "both",
       x: (design.widthPt - w) / 2,
       y: Math.min(design.heightPt - h - 28, design.heightPt * 0.86),
@@ -661,6 +676,18 @@ export default function Editor() {
     setSelectedId(field.id);
     setCompare("off");
   };
+
+  /** Event settings saved: the name follows, and «Local» elements still without a place get the event's. */
+  function onEventSaved(d: EventDetails) {
+    setProjectName(d.name);
+    if (!eventId) return;
+    const map = eventMapOf(d);
+    setEventVenue({ eventId, map });
+    if (map && fields.some((f) => f.map !== undefined && !f.map.trim())) {
+      markStep();
+      setFields((fs) => fs.map((f) => (f.map !== undefined && !f.map.trim() ? { ...f, map } : f)));
+    }
+  }
 
   /** "Mesa 4": the guest's table, from the list. */
   const addTableField = () => {
@@ -1901,6 +1928,7 @@ export default function Editor() {
                 sample={selectedSample}
                 onChange={(patch) => updateField(selected.id, patch)}
                 onDelete={() => removeField(selected.id)}
+                eventMap={eventMap}
               />
             </div>
           </aside>
@@ -2007,7 +2035,7 @@ export default function Editor() {
         </Modal>
       )}
       {dialog === "event" && eventId && (
-        <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={(d) => setProjectName(d.name)} />
+        <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={onEventSaved} />
       )}
       {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />}
       {dialog === "generate" && design && guests && (

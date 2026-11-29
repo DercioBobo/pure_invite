@@ -1,8 +1,8 @@
 "use client";
 
 import { isLink, mapUrl } from "@/lib/maps";
-import { AlignCenter, AlignLeft, AlignRight, Armchair, ChevronDown, ImageUp, Link as LinkIcon, MapPin, Trash2, UsersRound } from "lucide-react";
-import { fieldIcon, iconModeOf, type IconMode, type IconName } from "@/lib/icons";
+import { AlignCenter, AlignLeft, AlignRight, Armchair, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ImageUp, Link as LinkIcon, MapPin, Trash2, UsersRound } from "lucide-react";
+import { fieldIcon, iconModeOf, type IconMode, type IconName, type IconPos } from "@/lib/icons";
 import { useRef, useState, type ReactNode } from "react";
 import { fieldShows } from "@/lib/guests";
 import { readPlacedImage } from "@/lib/image";
@@ -147,6 +147,7 @@ export default function FieldPanel({
   sample,
   onChange,
   onDelete,
+  eventMap = "",
 }: {
   field: Field;
   layout?: TextLayout;
@@ -158,6 +159,8 @@ export default function FieldPanel({
   sample: string;
   onChange: (patch: Partial<Field>) => void;
   onDelete: () => void;
+  /** The venue from the account event's settings ("" when there is none). */
+  eventMap?: string;
 }) {
   const [more, setMore] = useState(false);
 
@@ -290,6 +293,12 @@ export default function FieldPanel({
                 className={`${ui.input} mt-1.5 ${field.map?.trim() ? "" : "border-wine/50"}`}
               />
             </label>
+            {eventMap && field.map?.trim() !== eventMap && (
+              <button type="button" onClick={() => onChange({ map: eventMap })} className={`${ui.secondary} w-full py-1.5 text-[13px]`} data-use-event-map>
+                <MapPin size={14} /> Usar o local do evento
+              </button>
+            )}
+            {eventMap && field.map?.trim() === eventMap && <p className="text-[13px] text-muted">É o local das definições do evento.</p>}
             <p className={ui.hint}>
               No Google Maps, procure o local e toque em <b>Partilhar → Copiar link</b>, depois cole aqui. Também pode escrever a morada.
             </p>
@@ -600,6 +609,27 @@ function IconModePicker({ field, onChange }: { field: Field; onChange: (patch: P
           { value: "icon", label: <Icon size={16} aria-label="Só o ícone" />, title: "Só o ícone" },
         ]}
       />
+      {iconModeOf(field) === "both" && (
+        <div className="space-y-1.5 pt-1.5">
+          <span className={ui.label}>Posição do ícone</span>
+          <Segmented<IconPos>
+            label="Posição do ícone"
+            value={field.iconPos ?? "left"}
+            onChange={(iconPos) => {
+              // Above / below needs two rows: grow a short box (around its centre) so the letters keep their size.
+              const need = field.maxSize * 2.7;
+              if ((iconPos === "top" || iconPos === "bottom") && field.h < need) onChange({ iconPos, h: need, y: Math.max(0, field.y - (need - field.h) / 2) });
+              else onChange({ iconPos });
+            }}
+            options={[
+              { value: "left", label: <ArrowLeft size={15} aria-label="Antes do texto" />, title: "Antes do texto" },
+              { value: "right", label: <ArrowRight size={15} aria-label="Depois do texto" />, title: "Depois do texto" },
+              { value: "top", label: <ArrowUp size={15} aria-label="Em cima do texto" />, title: "Em cima do texto" },
+              { value: "bottom", label: <ArrowDown size={15} aria-label="Em baixo do texto" />, title: "Em baixo do texto" },
+            ]}
+          />
+        </div>
+      )}
     </div>
   );
 }

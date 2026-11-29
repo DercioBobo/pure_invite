@@ -18,3 +18,12 @@ describe("mapUrl", () => {
     expect(mapUrl(undefined)).toBe("");
   });
 });
+
+describe("eventMapOf", () => {
+  it("the event's map link first, else its name and address", async () => {
+    const { eventMapOf } = await import("./maps");
+    expect(eventMapOf({ map_url: " https://maps.app.goo.gl/x ", venue_name: "Jardim", venue_address: "Maputo" })).toBe("https://maps.app.goo.gl/x");
+    expect(eventMapOf({ map_url: null, venue_name: "Jardim Tunduru", venue_address: " Maputo " })).toBe("Jardim Tunduru, Maputo");
+    expect(eventMapOf({ map_url: "", venue_name: null, venue_address: null })).toBe("");
+  });
+});

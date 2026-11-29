@@ -1,5 +1,5 @@
 import type { Font } from "@pdf-lib/fontkit";
-import type { IconMode, IconName } from "./icons";
+import type { IconMode, IconName, IconPos } from "./icons";
 
 export type Align = "left" | "center" | "right";
 export type VAlign = "top" | "middle" | "bottom";
@@ -56,6 +56,8 @@ export interface Field {
   icon?: IconName;
   /** Text only: just the text (default), the icon before the text, or just the icon. */
   iconMode?: IconMode;
+  /** Text only, with "both": where the icon goes (before the text by default). */
+  iconPos?: IconPos;
   /** QR only: white square behind the code so it scans on dark designs. */
   qrBackground: boolean;
   /** Image only: the picture as a data URL (PNG or JPEG), drawn to fit inside the box. */

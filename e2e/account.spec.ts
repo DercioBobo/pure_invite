@@ -175,5 +175,22 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await expectGuestCount(page, 2);
   await expect(page.locator('[data-sync-status="synced"]')).toBeVisible();
 
+  // «Local» takes the venue from the event's settings.
+  await goStep(page, "Convite");
+  await addElement(page, "Local");
+  await expect(page.getByLabel("Local no mapa")).toHaveValue("");
+  await goStep(page, "Enviar");
+  await page.getByRole("button", { name: /Data, local e opções de resposta/ }).click();
+  const details = page.getByRole("dialog");
+  await details.getByLabel("Link do mapa (Google Maps ou OpenStreetMap)").fill("https://maps.app.goo.gl/Tunduru");
+  await details.getByRole("button", { name: "Guardar" }).click();
+  await expect(details).toHaveCount(0);
+  await goStep(page, "Convite");
+  await page.getByRole("region", { name: "Elementos" }).getByRole("button", { name: /^Local/ }).click();
+  await expect(page.getByLabel("Local no mapa")).toHaveValue("https://maps.app.goo.gl/Tunduru"); // the empty one filled in
+  await expect(page.getByText("É o local das definições do evento.")).toBeVisible();
+  await addElement(page, "Local");
+  await expect(page.getByLabel("Local no mapa")).toHaveValue("https://maps.app.goo.gl/Tunduru"); // a new one starts with it
+
   expect(errors).toEqual([]);
 });
