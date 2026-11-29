@@ -101,6 +101,36 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   expect(errors).toEqual([]);
 });
 
+test("the invitation can be downloaded as it is, with or without a guest list", async ({ page }) => {
+  await page.goto("/criar");
+  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  await goStep(page, "Convite");
+
+  // No guests, no elements yet: the design alone downloads from the Convite step.
+  const first = page.waitForEvent("download");
+  await page.locator("[data-download-current]").click();
+  const d1 = await first;
+  expect(d1.suggestedFilename()).toMatch(/^convite-.+\.pdf$/);
+  const fs = await import("node:fs/promises");
+  expect((await fs.readFile((await d1.path())!)).subarray(0, 5).toString()).toBe("%PDF-");
+
+  // Enviar without a list offers the download instead of a disabled button.
+  await page.getByRole("button", { name: "Texto", exact: true }).click();
+  await goStep(page, "Enviar");
+  await expect(page.getByRole("button", { name: /Gerar convites/ })).toHaveCount(0);
+  const second = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descarregar o convite" }).click();
+  expect((await second).suggestedFilename()).toMatch(/\.pdf$/);
+
+  // With a list: all invitations, or only the one on screen (named after that guest).
+  await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nRui Sitoe\t2\n");
+  await goStep(page, "Enviar");
+  await expect(page.getByRole("button", { name: "Gerar convites (2)" })).toBeEnabled();
+  const third = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descarregar só este" }).click();
+  expect((await third).suggestedFilename()).toBe("convite-Ana Machava.pdf");
+});
+
 test("the Texto button adds texts that never land on top of each other", async ({ page }) => {
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();

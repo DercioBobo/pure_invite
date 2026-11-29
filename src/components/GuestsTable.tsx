@@ -2,8 +2,13 @@
 
 import { Armchair, Eye, ListFilter, MoreHorizontal, Plus, Printer, Search, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { newGuestId, normalize, parseDelimited, type GuestList } from "@/lib/guests";
-import { groupByTable, TABLE_COLUMN, tableCellValue, tableColumn, tableKey, tableLabel as tableLabelOf } from "@/lib/seating";
+import { newGuestId, normalize, parseDelimited, seatsColumn, type GuestList } from "@/lib/guests";
+import { inferSeats } from "@/lib/people";
+import { groupByTable, peopleIn, TABLE_COLUMN, tableCellValue, tableColumn, tableKey, tableLabel as tableLabelOf } from "@/lib/seating";
+import { isTable, tableGeometry, type FloorPlan } from "@/lib/floorplan";
+import { seatsFor } from "@/lib/people";
+import { TablePicker, type TableOption } from "./TablePicker";
+import FloorPlanView from "./FloorPlan";
 import { SeatingDialog, TablesView } from "./Seating";
 import { Menu, MenuItem, Segmented, ui } from "./ui";
 
@@ -29,6 +34,8 @@ export default function GuestsTable({
   onPreview,
   onImport,
   title,
+  floorPlan,
+  onFloorPlanChange,
 }: {
   /** The invitation's name, used as the title of the printed table plan. */
   title: string;
@@ -42,11 +49,14 @@ export default function GuestsTable({
   onDeleteColumn: (column: string) => void;
   onPreview: (index: number) => void;
   onImport: () => void;
+  floorPlan: FloorPlan | null;
+  onFloorPlanChange: (plan: FloorPlan | null) => void;
 }) {
   const list: GuestList = guests ?? { columns: [nameColumn || "Nome", TABLE_COLUMN], rows: [], ids: [] };
   const cols = list.columns;
   const tableCol = tableColumn(cols);
-  const [view, setView] = useState<"list" | "tables">("list");
+  const seatsCol = seatsColumn(cols);
+  const [view, setView] = useState<"list" | "tables" | "plan">("list");
   /** Show only one table (its key; "" = guests without a table). */
   const [tableFilter, setTableFilter] = useState<{ key: string; label: string; value: string } | null>(null);
   const [seating, setSeating] = useState(false);
@@ -73,7 +83,21 @@ export default function GuestsTable({
         ),
     [list.rows, cols, q, filter, tableCol],
   );
-  const groups = useMemo(() => groupByTable(guests, tableCol), [guests, tableCol]);
+  /** Tables drawn on the room plan count as tables even before anyone sits there. */
+  const planTables = useMemo(() => (floorPlan?.items ?? []).filter((i) => isTable(i.kind)).map((i) => i.table), [floorPlan]);
+  const groups = useMemo(() => groupByTable(guests, tableCol, planTables), [guests, tableCol, planTables]);
+  /** Every table with who is there and, when it is on the room plan, its places. */
+  const tableOptions = useMemo<TableOption[]>(() => {
+    const places = new Map<string, number>();
+    for (const i of floorPlan?.items ?? []) {
+      if (isTable(i.kind)) places.set(tableKey(i.table), (places.get(tableKey(i.table)) ?? 0) + tableGeometry(i).chairs.length);
+    }
+    return groups
+      .filter((g) => g.key !== "")
+      .map((g) => ({ key: g.key, value: g.value, label: g.label, people: (guests && peopleIn(guests, g.rows, nameColumn)) ?? g.rows.length, seats: places.get(g.key) ?? null }));
+  }, [groups, floorPlan, guests, nameColumn]);
+  /** People an invite brings (1 when the list has no «Nr de convidados» column). */
+  const peopleOf = (i: number) => (seatsCol ? seatsFor(list.rows[i], seatsCol, nameColumn) : 1);
   const filterLabel = filter === null ? null : (tableFilter?.label ?? "");
   /** The cell value new guests get while one table is shown. */
   const filterValue = filter ? (tableFilter?.value ?? "") : "";
@@ -82,7 +106,7 @@ export default function GuestsTable({
     const g = groups.find((x) => x.key === key);
     if (key === "") setTableFilter({ key: "", label: "Sem mesa", value: "" });
     else if (key === null || !g || !tableCol) setTableFilter(null);
-    else setTableFilter({ key, label: g.label, value: tableCellValue(list.rows[g.rows[0]][tableCol]) });
+    else setTableFilter({ key, label: g.label, value: g.value });
     setSelected(new Set());
     setView("list");
   }
@@ -237,7 +261,7 @@ export default function GuestsTable({
     <div className="flex h-full flex-col">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3 border-b border-hairline bg-paper px-5 py-3">
-        <div className="w-48">
+        <div className="w-64">
           <Segmented
             label="Mostrar"
             value={view}
@@ -248,6 +272,7 @@ export default function GuestsTable({
             options={[
               { value: "list", label: "Lista" },
               { value: "tables", label: "Mesas" },
+              { value: "plan", label: "Planta" },
             ]}
           />
         </div>
@@ -296,26 +321,21 @@ export default function GuestsTable({
                   assignTable(assign);
                 }}
               >
-                <input
-                  autoFocus
-                  aria-label="Mesa para os convidados selecionados"
-                  list="guest-tables"
+                <TablePicker
                   value={assign}
-                  onChange={(e) => setAssign(e.target.value)}
-                  onKeyDown={(e) => e.key === "Escape" && setAssign(null)}
-                  placeholder="Ex.: 4"
-                  autoComplete="off"
-                  className={`${ui.input} w-28`}
+                  onChange={setAssign}
+                  onPick={(v) => assignTable(v)}
+                  options={tableOptions}
+                  need={list.rows.reduce((n, r, i) => (selected.has(list.ids[i]) ? n + peopleOf(i) : n), 0)}
+                  openOnFocus
+                  inputProps={{
+                    autoFocus: true,
+                    "aria-label": "Mesa para os convidados selecionados",
+                    placeholder: "Ex.: 4",
+                    className: `${ui.input} w-28`,
+                    onKeyDown: (e) => e.key === "Escape" && setAssign(null),
+                  }}
                 />
-                <datalist id="guest-tables">
-                  {groups
-                    .filter((g) => g.key !== "")
-                    .map((g) => (
-                      <option key={g.key} value={tableCellValue(list.rows[g.rows[0]][tableCol!])}>
-                        {g.label}
-                      </option>
-                    ))}
-                </datalist>
                 <button type="submit" className={ui.primary}>
                   Pôr {selected.size} na mesa
                 </button>
@@ -333,7 +353,7 @@ export default function GuestsTable({
           </>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {tableCol && list.rows.length > 0 && (
+          {tableCol && list.rows.length > 0 && view !== "plan" && (
             <button onClick={() => setSeating(true)} className={ui.ghost}>
               <Printer size={16} /> Imprimir mesas
             </button>
@@ -368,8 +388,24 @@ export default function GuestsTable({
             list={list}
             nameColumn={nameColumn}
             column={tableCol}
+            planTables={planTables}
             onOpenTable={(key) => showTable(key)}
             onAddColumn={() => onChange({ ...list, columns: [...cols, TABLE_COLUMN], rows: list.rows.map((r) => ({ ...r, [TABLE_COLUMN]: "" })) })}
+          />
+        </div>
+      )}
+
+      {view === "plan" && (
+        <div className="min-h-0 flex-1" data-floor-plan>
+          <FloorPlanView
+            plan={floorPlan}
+            onChange={onFloorPlanChange}
+            list={list}
+            nameColumn={nameColumn}
+            tableCol={tableCol}
+            title={title}
+            onGuestsChange={onChange}
+            onOpenTable={(key) => showTable(key)}
           />
         </div>
       )}
@@ -498,23 +534,56 @@ export default function GuestsTable({
                           <ListFilter size={13} /> Ver mesa
                         </button>
                       )}
-                      <input
-                        data-cell={`${i}:${ci}`}
-                        autoComplete="off"
-                        spellCheck={false}
-                        aria-label={`${c}, linha ${i + 1}`}
-                        value={row[c] ?? ""}
-                        onChange={(e) => setCell(i, c, e.target.value)}
-                        onKeyDown={(e) => onCellKey(e, i, ci)}
-                        onPaste={(e) => {
-                          const t = e.clipboardData.getData("text/plain");
-                          if (/[\n\t]/.test(t.trim())) {
-                            e.preventDefault();
-                            pasteBlock(i, ci, t);
-                          }
-                        }}
-                        className={`${cell} ${c === nameColumn ? "font-medium" : ""}`}
-                      />
+                      {c === tableCol ? (
+                        <TablePicker
+                          value={row[c] ?? ""}
+                          onChange={(v) => setCell(i, c, v)}
+                          onPick={(v) => setCell(i, c, v)}
+                          options={tableOptions}
+                          need={peopleOf(i)}
+                          current={tableKey(row[c])}
+                          inputProps={{
+                            "data-cell": `${i}:${ci}`,
+                            spellCheck: false,
+                            "aria-label": `${c}, linha ${i + 1}`,
+                            onKeyDown: (e) => onCellKey(e, i, ci),
+                            onPaste: (e) => {
+                              const t = e.clipboardData.getData("text/plain");
+                              if (/[\n\t]/.test(t.trim())) {
+                                e.preventDefault();
+                                pasteBlock(i, ci, t);
+                              }
+                            },
+                            className: cell,
+                          }}
+                        />
+                      ) : (
+                        <input
+                          data-cell={`${i}:${ci}`}
+                          autoComplete="off"
+                          spellCheck={false}
+                          aria-label={`${c}, linha ${i + 1}`}
+                          value={row[c] ?? ""}
+                          onChange={(e) => setCell(i, c, c === seatsCol ? e.target.value.replace(/\D/g, "").slice(0, 2) : e.target.value)}
+                          {...(c === seatsCol
+                            ? {
+                                inputMode: "numeric" as const,
+                                placeholder: String(inferSeats(row[nameColumn])),
+                                title: (row[c] ?? "") ? undefined : `Pelo nome: ${inferSeats(row[nameColumn])}. Escreva um número para mudar.`,
+                                "data-seats-guess": (row[c] ?? "") ? undefined : inferSeats(row[nameColumn]),
+                              }
+                            : {})}
+                          onKeyDown={(e) => onCellKey(e, i, ci)}
+                          onPaste={(e) => {
+                            const t = e.clipboardData.getData("text/plain");
+                            if (/[\n\t]/.test(t.trim())) {
+                              e.preventDefault();
+                              pasteBlock(i, ci, t);
+                            }
+                          }}
+                          className={`${cell} ${c === nameColumn ? "font-medium" : ""} ${c === seatsCol ? "tabular-nums placeholder:text-muted/60" : ""}`}
+                        />
+                      )}
                     </div>
                   ))}
                   <span className="flex items-center justify-end gap-0.5 border-l border-hairline/50 pr-2 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">

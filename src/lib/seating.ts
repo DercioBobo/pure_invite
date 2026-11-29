@@ -2,7 +2,8 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import * as XLSX from "xlsx";
 import { fontkit } from "./fontkit";
-import { normalize, parseSeats, seatsColumn, suggestColumn, type GuestList } from "./guests";
+import { normalize, seatsColumn, suggestColumn, type GuestList } from "./guests";
+import { seatsFor } from "./people";
 import { LINK_COLUMN } from "./qr";
 
 type PdfLibFontkit = Parameters<PDFDocument["registerFontkit"]>[0];
@@ -46,34 +47,43 @@ export function tableCellValue(value: string | undefined): string {
 export interface TableGroup {
   key: string;
   label: string;
-  /** Indexes into list.rows, in list order. */
+  /** What goes in a guest's cell to sit them here ("4", "Noivos"). */
+  value: string;
+  /** Indexes into list.rows, in list order. Empty for a table that is only on the room plan. */
   rows: number[];
 }
 
 const collator = new Intl.Collator("pt", { numeric: true, sensitivity: "base" });
 
-/** Tables in a natural order: numbered first (1, 2, 10), then named, then the guests without a table. */
-export function groupByTable(list: GuestList | null, column: string | null): TableGroup[] {
+/**
+ * Tables in a natural order: numbered first (1, 2, 10), then named, then the guests without a table.
+ * `extra` adds tables nobody sits at yet (the ones drawn on the room plan).
+ */
+export function groupByTable(list: GuestList | null, column: string | null, extra: (string | undefined)[] = []): TableGroup[] {
   if (!list || !column) return [];
   const groups = new Map<string, TableGroup>();
   list.rows.forEach((r, i) => {
     const key = tableKey(r[column]);
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { key, label: tableLabel(r[column]), rows: [] }));
+    if (!g) groups.set(key, (g = { key, label: tableLabel(r[column]), value: tableCellValue(r[column]), rows: [] }));
     g.rows.push(i);
   });
+  for (const t of extra) {
+    const key = tableKey(t);
+    if (key !== NO_TABLE && !groups.has(key)) groups.set(key, { key, label: tableLabel(t), value: tableCellValue(t), rows: [] });
+  }
   const rank = (g: TableGroup) => (g.key === NO_TABLE ? 2 : g.key.startsWith("#") ? 0 : 1);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || collator.compare(a.label, b.label));
 }
 
 /**
- * People at a table when the list says how many each invite is for (the "Pessoas"
- * column; an invite without a number counts as 1). Null when there is no such column.
+ * People at a table when the list has a "Nr de convidados" column (an invite without a
+ * number counts from its name: "João e Maria" is 2). Null when there is no such column.
  */
-export function peopleIn(list: GuestList, rows: number[]): number | null {
+export function peopleIn(list: GuestList, rows: number[], nameColumn: string | null): number | null {
   const col = seatsColumn(list.columns);
   if (!col) return null;
-  return rows.reduce((sum, i) => sum + (parseSeats(list.rows[i][col]) ?? 1), 0);
+  return rows.reduce((sum, i) => sum + seatsFor(list.rows[i], col, nameColumn), 0);
 }
 
 const byName = (list: GuestList, nameColumn: string) => (a: number, b: number) =>
@@ -99,14 +109,14 @@ export function seatingWorkbook(list: GuestList, nameColumn: string, column: str
   sheet["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lines.length - 1, c: header.length - 1 } }) };
   XLSX.utils.book_append_sheet(wb, sheet, "Por mesa");
 
-  const hasPeople = peopleIn(list, []) !== null;
+  const hasPeople = peopleIn(list, [], nameColumn) !== null;
   const namesOf = (g: TableGroup) => [...g.rows].sort(byName(list, nameColumn)).map((i) => list.rows[i][nameColumn] ?? "").filter(Boolean).join(", ");
   const all = list.rows.map((_, i) => i);
   const summary = [
     hasPeople ? ["Mesa", "Convites", "Pessoas", "Nomes"] : ["Mesa", "Convidados", "Nomes"],
-    ...groups.map((g) => (hasPeople ? [g.label, g.rows.length, peopleIn(list, g.rows)!, namesOf(g)] : [g.label, g.rows.length, namesOf(g)])),
+    ...groups.map((g) => (hasPeople ? [g.label, g.rows.length, peopleIn(list, g.rows, nameColumn)!, namesOf(g)] : [g.label, g.rows.length, namesOf(g)])),
     [],
-    hasPeople ? ["Total", list.rows.length, peopleIn(list, all)!, ""] : ["Total", list.rows.length, ""],
+    hasPeople ? ["Total", list.rows.length, peopleIn(list, all, nameColumn)!, ""] : ["Total", list.rows.length, ""],
   ].map((r) => r.map((c) => (typeof c === "string" ? safeCell(c) : c)));
   const sum = XLSX.utils.aoa_to_sheet(summary);
   sum["!cols"] = hasPeople ? [{ wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 100 }] : [{ wch: 18 }, { wch: 12 }, { wch: 100 }];
@@ -213,7 +223,7 @@ export async function seatingPdf(
       const size = Math.max(8, Math.min(14, room / Math.max(1, ns.length) / 1.6));
       const lh = size * 1.6;
       ns.forEach((n, k) => center(body, n, size, H - 72 * MM - k * lh));
-      const people = peopleIn(list, g.rows);
+      const people = peopleIn(list, g.rows, nameColumn);
       center(
         body,
         people === null ? plural(ns.length, "convidado", "convidados") : `${plural(ns.length, "convite", "convites")}, ${plural(people, "pessoa", "pessoas")}`,
@@ -245,7 +255,7 @@ export async function seatingPdf(
     page = doc.addPage([W, H]);
     if (first) {
       page.drawText(fit(heading, title, 22, W - margin * 2), { x: margin, y: H - margin - 18, size: 22, font: heading, color: INK });
-      const total = peopleIn(list, list.rows.map((_, i) => i));
+      const total = peopleIn(list, list.rows.map((_, i) => i), nameColumn);
       const who = total === null ? plural(list.rows.length, "convidado", "convidados") : `${plural(list.rows.length, "convite", "convites")} (${plural(total, "pessoa", "pessoas")})`;
       const sub = `Plano de mesas – ${who} em ${plural(tablesCount, "mesa", "mesas")}`;
       page.drawText(sub, { x: margin, y: H - margin - 36, size: 10, font: body, color: MUTED });
@@ -275,7 +285,7 @@ export async function seatingPdf(
     const drawHead = (cont: boolean) => {
       const label = cont ? `${g.label} (cont.)` : g.label;
       drawMixed(page, heading, body, fit(heading, label, 13, colW - 60), { x: x(), y: y - 13, size: 13, color: g.key === NO_TABLE ? MUTED : ACCENT });
-      const people = peopleIn(list, g.rows);
+      const people = peopleIn(list, g.rows, nameColumn);
       const count = people === null ? String(ns.length) : plural(people, "pessoa", "pessoas");
       page.drawText(count, { x: x() + colW - body.widthOfTextAtSize(count, 9), y: y - 12, size: 9, font: body, color: MUTED });
       page.drawLine({ start: { x: x(), y: y - 19 }, end: { x: x() + colW, y: y - 19 }, thickness: 0.5, color: RULE });

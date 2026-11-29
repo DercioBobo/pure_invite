@@ -153,13 +153,20 @@ const SYNONYMS = [
   ["telefone", "telemovel", "celular", "phone", "whatsapp", "contacto", "contato"],
   ["mensagem", "message", "nota", "dedicatoria"],
   ["titulo", "title", "tratamento"],
-  ["pessoas", "npessoas", "numeropessoas", "numerodepessoas", "lugares", "nlugares", "people", "seats", "validopara"],
+  [
+    "nrdeconvidados", "nrconvidados", "ndeconvidados", "nconvidados", "numerodeconvidados", "numeroconvidados", "qtdconvidados",
+    "pessoas", "npessoas", "ndepessoas", "nrdepessoas", "numeropessoas", "numerodepessoas", "lugares", "nlugares", "people", "seats", "validopara",
+  ],
 ];
 
-/** The column with how many people each invite is for ("Pessoas", "Nº de pessoas", "Lugares"…), if any. */
+/** The column with how many people each invite is for ("Nr de convidados", "Pessoas", "Lugares"…), if any. */
 export function seatsColumn(columns: string[]): string | null {
-  const group = SYNONYMS.find((g) => g[0] === "pessoas")!;
-  return columns.find((c) => group.includes(normalize(c))) ?? columns.find((c) => /pessoas|lugares/.test(normalize(c))) ?? null;
+  const group = SYNONYMS.find((g) => g[0] === "nrdeconvidados")!;
+  return (
+    columns.find((c) => group.includes(normalize(c))) ??
+    columns.find((c) => /pessoas|lugares|^(nr|n|no|num|numero|qtd|quantidade)(de)?convidados$/.test(normalize(c))) ??
+    null
+  );
 }
 
 /** "2", "2 pessoas", "Válido para 3" → the number of people (1–21); anything else → null. */
@@ -200,12 +207,21 @@ export const fieldsFor = (fields: Field[], row: Record<string, string> | null) =
 export function fieldValue(field: Field, row: Record<string, string> | null): string {
   if (field.kind === "qr") return row?.[LINK_COLUMN] ?? "";
   if (field.kind === "image") return "";
+  if (field.link) return field.text;
   if (field.column && row) return row[field.column] ?? "";
   return field.text;
 }
 
+/** Where a "Link" element's URL is kept in the values of one invite. */
+export const linkKey = (id: string) => `${id}:link`;
+
 export function valuesFor(fields: Field[], row: Record<string, string> | null): Record<string, string> {
-  return Object.fromEntries(fields.map((f) => [f.id, fieldValue(f, row)]));
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    out[f.id] = fieldValue(f, row);
+    if (f.link) out[linkKey(f.id)] = row?.[LINK_COLUMN] ?? "";
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- file names

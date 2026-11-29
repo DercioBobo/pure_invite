@@ -1,7 +1,7 @@
 import { PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, rgb, setCharacterSpacing } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
-import { fieldsFor, fileNames, valuesFor } from "./guests";
+import { fieldsFor, fileNames, linkKey, valuesFor } from "./guests";
 import { layoutField, toPdfY } from "./layout";
 import { containIn } from "./image";
 import { LINK_COLUMN, layoutQr } from "./qr";
@@ -126,9 +126,10 @@ export class InviteWriter {
       for (const line of L.lines) {
         const baseY = originY + toPdfY(pageHeight, line.baseline);
         page.drawText(line.text, { x: originX + line.x, y: baseY, size: L.size, font: pdfFont, color: hexToRgb(field.color) });
-        if (field.column === LINK_COLUMN) {
+        const url = field.link ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
+        if (url) {
           const { ascent, descent } = loaded.font;
-          addLink(out, page, [originX + line.x, baseY + descent * L.scale, originX + line.x + line.width, baseY + ascent * L.scale], values[field.id]);
+          addLink(out, page, [originX + line.x, baseY + descent * L.scale, originX + line.x + line.width, baseY + ascent * L.scale], url);
         }
       }
       if (L.spacing) page.pushOperators(setCharacterSpacing(0));

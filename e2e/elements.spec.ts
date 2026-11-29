@@ -6,24 +6,29 @@ const PNG_2x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEEl
 
 const table = (page: Page) => page.locator("[data-guest-table]");
 
-test("Pessoas: «Válido para N pessoas» from a Pessoas column; the name still shows", async ({ page }) => {
+test("Nr de convidados: «Válido para N pessoas», numbers only, counted from the name when empty", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
   await goStep(page, "Convite");
 
-  await page.getByRole("button", { name: "Pessoas", exact: true }).click();
+  await page.getByRole("button", { name: "Nr convidados", exact: true }).click();
   await expect(page.locator("[data-field]")).toHaveCount(1);
-  await expect(page.getByLabel("Nome do campo")).toHaveValue("Pessoas");
-  await expect(page.getByLabel("O que escrever")).toHaveValue("Pessoas");
+  await expect(page.getByLabel("Nome do campo")).toHaveValue("Nr de convidados");
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Nr de convidados");
 
   // The list has a Pessoas column; typing a guest still adds the name to the invitation.
   await goStep(page, "Convidados");
-  await expect(table(page).getByRole("columnheader", { name: /Pessoas/ })).toBeVisible();
+  await expect(table(page).getByRole("columnheader", { name: /Nr de convidados/ })).toBeVisible();
   await table(page).getByLabel("Novo convidado", { exact: true }).fill("Família Sitoe");
   await guestCount(page, 1);
-  await table(page).getByLabel("Pessoas, linha 1").fill("5");
+  const seats = table(page).getByLabel("Nr de convidados, linha 1");
+  await expect(seats).toHaveAttribute("data-seats-guess", "2"); // "Família" → 2 until a number is written
+  await seats.pressSequentially("abc");
+  await expect(seats).toHaveValue(""); // numbers only
+  await seats.fill("5");
+  await expect(seats).toHaveValue("5");
   await expect(page.locator("[data-field]")).toHaveCount(2);
 
   await goStep(page, "Convite");
@@ -95,5 +100,35 @@ test("Mostrar em: an element only on some invites, chosen by a column", async ({
   await expect(page.locator("[data-image]")).toHaveAttribute("opacity", "1");
   await expect(page.getByText("Só «VIP» = X")).toBeVisible();
   await page.screenshot({ path: "test-results/convite-step.png" });
+  expect(errors).toEqual([]);
+});
+
+test("Link and Mesa elements: your own text over the link, and «Mesa» once the list has tables", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/criar");
+  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  await goStep(page, "Convite");
+  const elements = page.getByRole("region", { name: "Elementos" });
+
+  // No tables in the list yet: no «Mesa» element.
+  await expect(elements.getByRole("button", { name: "Mesa", exact: true })).toHaveCount(0);
+
+  // Link: a text you write; the link is behind it, not a column.
+  await elements.getByRole("button", { name: "Link", exact: true }).click();
+  await expect(page.getByLabel("Nome do campo")).toHaveValue("Link");
+  await expect(page.getByLabel("O que escrever")).toHaveCount(0);
+  await expect(page.getByText("O link pessoal de cada convidado fica por trás deste texto.")).toBeVisible();
+  await page.getByLabel("Texto", { exact: true }).fill("Responder aqui");
+  await expect(page.locator("[data-field]")).toHaveAttribute("data-shows", "Responder aqui");
+
+  // Guests with tables: the Link stays a text (it is not taken as the name), and «Mesa» appears.
+  await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nRui Tembe\t\n");
+  await goStep(page, "Convite");
+  await expect(page.locator("[data-field]")).toHaveCount(2); // the Link + the name added for the list
+  await expect(page.locator('[data-field][data-shows="Responder aqui"]')).toHaveCount(1);
+  await elements.getByRole("button", { name: "Mesa", exact: true }).click();
+  await expect(page.getByLabel("O que escrever")).toHaveValue("Mesa");
+  await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Mesa 4");
   expect(errors).toEqual([]);
 });

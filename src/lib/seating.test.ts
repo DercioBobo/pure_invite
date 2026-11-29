@@ -40,6 +40,15 @@ describe("tables", () => {
     const groups = groupByTable(list, "Mesa");
     expect(groups.map((g) => g.label)).toEqual(["Mesa 2", "Mesa 4", "Mesa 10", "Mesa das Rosas", "Sem mesa"]);
     expect(groups[1].rows).toEqual([1, 2]);
+    expect(groups[1].value).toBe("4");
+  });
+
+  it("adds the room plan's tables, even with nobody there yet", () => {
+    const groups = groupByTable(list, "Mesa", ["Mesa 4", "7", "Noivos", "", undefined]);
+    expect(groups.map((g) => g.label)).toEqual(["Mesa 2", "Mesa 4", "Mesa 7", "Mesa 10", "Mesa das Rosas", "Noivos", "Sem mesa"]);
+    expect(groups.find((g) => g.label === "Mesa 4")!.rows).toEqual([1, 2]);
+    const seven = groups.find((g) => g.label === "Mesa 7")!;
+    expect(seven).toMatchObject({ value: "7", rows: [] });
   });
 
   it("a new imported list gets a Mesa column", () => {
@@ -109,9 +118,9 @@ describe("people per invite", () => {
       ],
       ids: ["a", "b", "c"],
     };
-    expect(peopleIn(withPeople, [0, 1])).toBe(7);
-    expect(peopleIn(withPeople, [2])).toBe(1);
-    expect(peopleIn(list, [0, 1])).toBeNull(); // no Pessoas column
+    expect(peopleIn(withPeople, [0, 1], "Nome")).toBe(7);
+    expect(peopleIn(withPeople, [2], "Nome")).toBe(1);
+    expect(peopleIn(list, [0, 1], "Nome")).toBeNull(); // no Pessoas column
 
     const wb = XLSX.read(seatingWorkbook(withPeople, "Nome", "Mesa"), { type: "array" });
     const summary = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets["Resumo das mesas"], { header: 1 });

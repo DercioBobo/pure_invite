@@ -239,13 +239,18 @@ export default function FieldPanel({
   if (field.kind === "image")
     return <ImagePanel field={field} onChange={onChange} moreToggle={moreToggle} more={more} mmInput={mmInput} deleteButton={deleteButton} visibility={visibility} />;
 
-  const mapped = !!(columns && field.column);
+  const mapped = !!(columns && field.column && !field.link);
   const usedSize = layout && layout.lines.length > 0 ? layout.size : null;
 
   return (
     <div>
       <Group title="Texto">
-        {columns && (
+        {field.link && (
+          <p className="rounded-xl bg-wine-soft/60 px-3 py-2 text-[13px] text-ink/80">
+            O link pessoal de cada convidado fica por trás deste texto. No PDF, tocar nele abre a página do convidado.
+          </p>
+        )}
+        {columns && !field.link && (
           <label className={ui.label}>
             O que escrever
             <select
@@ -259,15 +264,16 @@ export default function FieldPanel({
                   {c}
                 </option>
               ))}
-              <option value={LINK_COLUMN}>{LINK_COLUMN_LABEL}</option>
+              {/* Older invites printed the link itself; new ones use the «Link» element. */}
+              {field.column === LINK_COLUMN && <option value={LINK_COLUMN}>{LINK_COLUMN_LABEL}</option>}
             </select>
           </label>
         )}
         {!mapped && (
           <label className={ui.label}>
-            {columns ? "Texto" : "Texto de exemplo"}
+            {columns || field.link ? "Texto" : "Texto de exemplo"}
             <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${ui.input} mt-1.5`} />
-            {!columns && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
+            {!columns && !field.link && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
           </label>
         )}
       </Group>

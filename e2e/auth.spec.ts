@@ -92,6 +92,8 @@ test("the sign-in form asks Supabase for a link (no real email sent)", async ({ 
   });
 
   await page.goto("/entrar");
+  // While the page streams in, a hidden copy of the form can briefly exist: wait for the final one.
+  await expect(page.getByLabel("Email")).toHaveCount(1);
   await page.getByLabel("Email").fill("maria@example.com");
   await page.getByRole("button", { name: "Enviar link para entrar" }).click();
   await expect(page.getByText("Enviámos um link para maria@example.com")).toBeVisible();

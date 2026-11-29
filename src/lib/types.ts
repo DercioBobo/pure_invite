@@ -41,6 +41,11 @@ export interface Field {
   fit: Fit;
   maxLines: number;
   lineHeight: number;
+  /**
+   * Text only: a "Link" element. Its own text ("Confirmar presença") is drawn, and the
+   * guest's personal link is behind it (clickable in the PDF).
+   */
+  link?: boolean;
   /** QR only: white square behind the code so it scans on dark designs. */
   qrBackground: boolean;
   /** Image only: the picture as a data URL (PNG or JPEG), drawn to fit inside the box. */

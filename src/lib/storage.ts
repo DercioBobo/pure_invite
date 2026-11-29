@@ -5,6 +5,7 @@
 // changes). The index lists the projects and which one is open.
 import { createStore, del, delMany, get, getMany, set, type UseStore } from "idb-keyval";
 import type { GuestList, RawTable } from "./guests";
+import type { FloorPlan } from "./floorplan";
 import type { Design, Field } from "./types";
 
 /** Bump when the saved project shape changes incompatibly; older saves are then ignored. */
@@ -29,6 +30,8 @@ export interface SavedProject {
   /** Event in the host's account this work is linked to (null = only in this browser). */
   eventId?: string | null;
   eventName?: string | null;
+  /** The room plan (tables, dance floor…), if one was started. */
+  floorPlan?: FloorPlan | null;
 }
 
 export interface ProjectMeta {

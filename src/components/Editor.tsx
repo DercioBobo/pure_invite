@@ -5,7 +5,9 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { designFromPdfBytes, loadDesign, renderDesign, renderPdf } from "@/lib/design";
 import { DEFAULT_FONT_ID, FONTS, loadFont } from "@/lib/fonts";
 import { generatePdf, makeSamplePdf } from "@/lib/generate";
+import { cleanPlan, type FloorPlan } from "@/lib/floorplan";
 import { readPlacedImage } from "@/lib/image";
+import { cleanSeats, SEATS_COLUMN, seatsFor } from "@/lib/people";
 import { TABLE_COLUMN, tableColumn } from "@/lib/seating";
 import {
   fieldShows,
@@ -13,6 +15,7 @@ import {
   fieldValue,
   parseFile,
   seatsColumn,
+  linkKey,
   suggestColumn,
   withIds,
   type GuestList,
@@ -46,10 +49,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ListChecks,
+  Link as LinkIcon,
+  Armchair,
   FileDown,
   FileText,
   LoaderCircle,
   MousePointerClick,
+  PanelLeftClose,
+  PanelLeftOpen,
   QrCode,
   ScanEye,
   Send,
@@ -104,6 +111,7 @@ export default function Editor() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [output, setOutput] = useState<{
     url: string;
     bytes: Uint8Array;
@@ -115,6 +123,8 @@ export default function Editor() {
   const [k, setK] = useState(1); // CSS pixels per PDF point
   const [dragOver, setDragOver] = useState(false);
   const [guests, setGuests] = useState<GuestList | null>(null);
+  /** The room plan (Convidados → Planta). */
+  const [floorPlan, setFloorPlan] = useState<FloorPlan | null>(null);
   /** A guest file chosen outside the import dialog (opens it on the preview). */
   const [importInitial, setImportInitial] = useState<{ raw: RawTable; source: string } | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -130,6 +140,8 @@ export default function Editor() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const projectIdRef = useRef<string | null>(null);
   const [guestView, setGuestView] = useState<"list" | "invite">("list");
+  /** The left panel folded away, to give the list and the room plan more room. */
+  const [panelHidden, setPanelHidden] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [alsoDeleteEvent, setAlsoDeleteEvent] = useState(false);
   /** Personal link token per guest id, once fetched from the server. */
@@ -160,14 +172,29 @@ export default function Editor() {
   const selected = fields.find((f) => f.id === selectedId) ?? null;
   const guestCount = guests?.rows.length ?? 0;
   const previewAt = Math.min(previewIndex, Math.max(0, guestCount - 1));
-  const previewRow: Row | null = guests?.rows[previewAt] ?? null;
+  // "Nr de convidados": an empty cell counts from the name ("João e Maria" → 2), on screen and on paper.
+  const seatsCol = guests ? seatsColumn(guests.columns) : null;
+  const seatsNameCol = useMemo(() => {
+    if (!guests || !seatsCol) return null;
+    const table = tableColumn(guests.columns);
+    const named = fields.find((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN && f.column !== seatsCol && f.column !== table);
+    return named?.column ?? suggestColumn("Nome", guests.columns) ?? guests.columns.find((c) => c !== seatsCol && c !== table) ?? null;
+  }, [guests, seatsCol, fields]);
+  const outputGuests = useMemo<GuestList | null>(() => {
+    if (!guests || !seatsCol) return guests;
+    return { ...guests, rows: guests.rows.map((r) => ({ ...r, [seatsCol]: String(seatsFor(r, seatsCol, seatsNameCol)) })) };
+  }, [guests, seatsCol, seatsNameCol]);
+  const previewRow: Row | null = outputGuests?.rows[previewAt] ?? null;
   const previewToken = guests ? linkTokens[guests.ids[previewAt]] : undefined;
   // The previewed guest plus their link (real once fetched, otherwise a same-length placeholder).
   const viewRow = useMemo(
     () => (previewRow ? { ...previewRow, [LINK_COLUMN]: previewToken ? `${origin()}/r/${previewToken}` : placeholderLink(origin()) } : null),
     [previewRow, previewToken],
   );
-  const needsLinks = fields.some((f) => f.kind === "qr" || f.column === LINK_COLUMN);
+  const needsLinks = fields.some((f) => f.kind === "qr" || f.link || f.column === LINK_COLUMN);
+  // «Mesa» is offered as an element once the list says where people sit.
+  const listTableCol = guests ? tableColumn(guests.columns) : null;
+  const firstTable = listTableCol ? (guests!.rows.find((r) => (r[listTableCol] ?? "").trim())?.[listTableCol] ?? "").trim() : "";
   const stale =
     output !== null && (output.fields !== fields || output.design !== design || output.row !== previewRow);
   const mappedColumns = fields.flatMap((f) => (f.column ? [f.column] : []));
@@ -206,6 +233,7 @@ export default function Editor() {
     setDesign(savedDesign);
     setFields(fs);
     setGuests(g);
+    setFloorPlan(cleanPlan(project?.floorPlan));
     setPreviewIndex(project?.previewIndex ?? 0);
     setEventId(project?.eventId ?? null);
     setEventName(name);
@@ -263,10 +291,10 @@ export default function Editor() {
   // Save fields and guests 1 s after the last change.
   useEffect(() => {
     if (!restored) return;
-    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName };
+    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName, floorPlan };
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flushSave, 1000);
-  }, [fields, guests, previewIndex, eventId, eventName, restored, flushSave]);
+  }, [fields, guests, floorPlan, previewIndex, eventId, eventName, restored, flushSave]);
 
   // Save straight away when the tab is hidden or closed; warn if a save is still pending.
   useEffect(() => {
@@ -349,7 +377,10 @@ export default function Editor() {
   /** What each field shows for the previewed guest (QR fields: their link, or a placeholder). */
   const previewValues = (): Record<string, string> =>
     Object.fromEntries(
-      fields.map((f) => [f.id, f.kind === "qr" ? fieldValue(f, viewRow) || placeholderLink(origin()) : fieldValue(f, viewRow)]),
+      fields.flatMap((f) => [
+        [f.id, f.kind === "qr" ? fieldValue(f, viewRow) || placeholderLink(origin()) : fieldValue(f, viewRow)],
+        ...(f.link ? [[linkKey(f.id), viewRow?.[LINK_COLUMN] || placeholderLink(origin())]] : []),
+      ]),
     );
 
   const account = useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf: guestName });
@@ -468,14 +499,14 @@ export default function Editor() {
 
   /** Rows for batch generation: adds each guest's personal link when the design uses it. */
   async function prepareRows(): Promise<Row[]> {
-    if (!guests) return [];
-    if (!needsLinks) return guests.rows;
+    if (!guests || !outputGuests) return [];
+    if (!needsLinks) return outputGuests.rows;
     if (!account.userId || !eventId) {
       throw new Error("Este design tem um QR code ou link: guarde primeiro o evento na conta (secção “Conta”, à esquerda).");
     }
     const tokens = await account.getLinkTokens();
     setLinkTokens(tokens);
-    return guests.rows.map((r, i) => {
+    return outputGuests.rows.map((r, i) => {
       const t = tokens[guests.ids[i]];
       return { ...r, [LINK_COLUMN]: t ? `${origin()}/r/${t}` : "" };
     });
@@ -532,7 +563,7 @@ export default function Editor() {
     if (!design) return;
     let column = guests ? seatsColumn(guests.columns) : null;
     if (!column) {
-      column = "Pessoas";
+      column = SEATS_COLUMN;
       const base: GuestList = guests ?? { columns: ["Nome", TABLE_COLUMN], rows: [], ids: [] };
       setGuests({ ...base, columns: [...base.columns, column], rows: base.rows.map((r) => ({ ...r, [column!]: "" })) });
     }
@@ -541,7 +572,7 @@ export default function Editor() {
     const n = nextId.current++;
     const field = withFieldDefaults({
       id: `f${n}`,
-      label: "Pessoas",
+      label: "Nr de convidados",
       text: "2",
       column,
       prefix: "Válido para ",
@@ -561,7 +592,66 @@ export default function Editor() {
     setFields((fs) => [...fs, field]);
     setSelectedId(field.id);
     setCompare("off");
-    setNotice({ kind: "info", text: "Escreva quantas pessoas vale cada convite na coluna «" + column + "» da lista. Sem número, o texto não aparece." });
+    setNotice({
+      kind: "info",
+      text: `Na lista, a coluna «${column}» diz para quantas pessoas é cada convite. Se ficar vazia, conta-se pelo nome: «João e Maria» são 2.`,
+    });
+  };
+
+  /** A text of your choice ("Confirmar presença") with each guest's personal link behind it. */
+  const addLinkField = () => {
+    if (!design) return;
+    const w = Math.min(200, design.widthPt * 0.6);
+    const h = 24;
+    const field = withFieldDefaults({
+      id: `f${nextId.current++}`,
+      label: "Link",
+      text: "Confirmar presença",
+      link: true,
+      x: (design.widthPt - w) / 2,
+      y: Math.max(0, design.heightPt - h - 40),
+      w,
+      h,
+      fontId: "prata",
+      maxSize: 13,
+      minSize: 8,
+      color: "#7b2142",
+      align: "center",
+    });
+    markStep();
+    setFields((fs) => [...fs, field]);
+    setSelectedId(field.id);
+    setCompare("off");
+    setNotice({ kind: "info", text: "Escreva o texto que quiser. No PDF, tocar nele abre a página pessoal de cada convidado." });
+  };
+
+  /** "Mesa 4": the guest's table, from the list. */
+  const addTableField = () => {
+    if (!design || !listTableCol) return;
+    const w = Math.min(160, design.widthPt * 0.5);
+    const h = 24;
+    const numbered = /^\d+[a-z]?$/i.test(firstTable);
+    const field = withFieldDefaults({
+      id: `f${nextId.current++}`,
+      label: "Mesa",
+      text: firstTable || "4",
+      column: listTableCol,
+      prefix: "Mesa ",
+      x: (design.widthPt - w) / 2,
+      y: Math.min(design.heightPt - h - 24, design.heightPt * 0.7),
+      w,
+      h,
+      fontId: "prata",
+      maxSize: 13,
+      minSize: 8,
+      color: "#3b2f2f",
+      align: "center",
+    });
+    markStep();
+    setFields((fs) => [...fs, field]);
+    setSelectedId(field.id);
+    setCompare("off");
+    if (!numbered && firstTable) setNotice({ kind: "info", text: `Antes do valor está «Mesa ». Se as mesas têm nomes, apague-o em «Mais opções».` });
   };
 
   /** A picture (logo, monogram, photo), the same on every invite. */
@@ -718,6 +808,7 @@ export default function Editor() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!design || dialog) return;
+      if (step === "guests" && guestView === "list") return; // the guest table and the room plan handle their own keys
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return; // inputs undo their own text
       const mod = e.ctrlKey || e.metaKey;
@@ -738,12 +829,12 @@ export default function Editor() {
         duplicateField(selectedId);
         return;
       }
-      const step = e.shiftKey ? 10 : 1;
+      const nudge = e.shiftKey ? 10 : 1;
       const d: Record<string, [number, number]> = {
-        ArrowLeft: [-step, 0],
-        ArrowRight: [step, 0],
-        ArrowUp: [0, -step],
-        ArrowDown: [0, step],
+        ArrowLeft: [-nudge, 0],
+        ArrowRight: [nudge, 0],
+        ArrowUp: [0, -nudge],
+        ArrowDown: [0, nudge],
       };
       if (d[e.key]) {
         e.preventDefault();
@@ -767,7 +858,7 @@ export default function Editor() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory, compare]);
+  }, [selectedId, design, dialog, undo, redo, duplicateField, commitHistory, compare, step, guestView]);
 
   /**
    * Points fields at matching columns, and makes sure the guest's name shows on the
@@ -776,14 +867,14 @@ export default function Editor() {
   function withNameMapping(fs: Field[], columns: string[], nameCol?: string): Field[] {
     const col = nameCol ?? suggestColumn("Nome", columns) ?? columns[0];
     let next = fs.map((f) => {
-      if (f.kind !== "text") return f;
+      if (f.kind !== "text" || f.link) return f;
       const column = f.column && (columns.includes(f.column) || f.column === LINK_COLUMN) ? f.column : suggestColumn(f.label, columns);
       return column === f.column ? f : { ...f, column };
     });
     // Texts for the table or the number of people don't show the name: they don't count here.
     const extra = new Set([tableColumn(columns), seatsColumn(columns)].filter((c): c is string => !!c && c !== col));
     if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN && !extra.has(f.column))) return next;
-    const firstText = next.find((f) => f.kind === "text" && !f.column);
+    const firstText = next.find((f) => f.kind === "text" && !f.column && !f.link);
     if (firstText) return next.map((f) => (f.id === firstText.id ? { ...f, column: col } : f));
     if (!design) return next;
     const w = Math.min(240, design.widthPt * 0.7);
@@ -815,9 +906,14 @@ export default function Editor() {
     : "Nome";
 
   /** A new guest list from the table or an import; makes sure the name shows on the invitation. */
-  function changeGuests(list: GuestList | null) {
+  function changeGuests(input: GuestList | null) {
+    const sc = input ? seatsColumn(input.columns) : null;
+    const list =
+      input && sc && input.rows.some((r) => (r[sc] ?? "") !== cleanSeats(r[sc]))
+        ? { ...input, rows: input.rows.map((r) => ((r[sc] ?? "") === cleanSeats(r[sc]) ? r : { ...r, [sc]: cleanSeats(r[sc]) })) }
+        : input;
     const columnsChanged = !guests || !list || list.columns.join("\u0000") !== guests.columns.join("\u0000");
-    // Also when the first guest arrives (the columns may already exist, e.g. after adding "Pessoas").
+    // Also when the first guest arrives (the columns may already exist, e.g. after adding "Nr de convidados").
     const firstGuest = !!list && list.rows.length > 0 && (guests?.rows.length ?? 0) === 0;
     setGuests(list);
     if (list && (columnsChanged || firstGuest)) {
@@ -946,6 +1042,23 @@ export default function Editor() {
       setNotice({ kind: "error", text: (e as Error).message });
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Downloads the invitation exactly as it is on screen: this guest's, or the design with its texts when there is no list. */
+  async function downloadCurrent() {
+    if (!design) return;
+    setDownloading(true);
+    setNotice(null);
+    try {
+      const bytes = await generatePdf(design, fieldsFor(fields, previewRow), fonts, previewValues());
+      const who = previewRow ? guestName(previewRow, previewAt) : design.name.replace(/\.[^.]+$/, "");
+      const base = `convite-${who}`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+      downloadBytes(bytes, `${base}.pdf`, "application/pdf");
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -1133,11 +1246,24 @@ export default function Editor() {
 
       <div className="flex min-h-0 flex-1">
         {/* Left: the current step only */}
-        {design && (
-          <aside className="flex w-[300px] shrink-0 flex-col border-r border-hairline bg-paper">
-            <div className="px-6 pb-4 pt-6">
-              <h2 className="font-display text-[28px] font-semibold leading-tight">{panelTitle[step][0]}</h2>
-              <p className={`${ui.hint} mt-1`}>{panelTitle[step][1]}</p>
+        {design && panelHidden && (
+          <aside className="flex w-12 shrink-0 flex-col items-center border-r border-hairline bg-paper pt-4" data-left-panel="hidden">
+            <button className={`${ui.icon} h-9 w-9`} onClick={() => setPanelHidden(false)} aria-label={`Mostrar o painel ${panelTitle[step][0]}`} title="Mostrar o painel">
+              <PanelLeftOpen size={18} />
+            </button>
+            <span className="mt-4 text-[13px] font-medium text-muted [writing-mode:vertical-rl] rotate-180">{panelTitle[step][0]}</span>
+          </aside>
+        )}
+        {design && !panelHidden && (
+          <aside className="flex w-[300px] shrink-0 flex-col border-r border-hairline bg-paper" data-left-panel>
+            <div className="flex items-start gap-2 px-6 pb-4 pt-6">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-display text-[28px] font-semibold leading-tight">{panelTitle[step][0]}</h2>
+                <p className={`${ui.hint} mt-1`}>{panelTitle[step][1]}</p>
+              </div>
+              <button className={`${ui.icon} -mr-2 h-9 w-9 shrink-0`} onClick={() => setPanelHidden(true)} aria-label="Esconder o painel" title="Esconder o painel (mais espaço)">
+                <PanelLeftClose size={18} />
+              </button>
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
@@ -1179,11 +1305,19 @@ export default function Editor() {
                       <QrCode size={16} /> QR code
                     </button>
                     <button onClick={addPeopleField} className={ui.secondary} title="«Válido para 2 pessoas», com o número de cada convidado">
-                      <UsersRound size={16} /> Pessoas
+                      <UsersRound size={16} /> Nr convidados
                     </button>
                     <button onClick={() => imageFileRef.current?.click()} className={ui.secondary} title="Um logótipo, monograma ou fotografia, igual em todos os convites">
                       <ImageIcon size={16} /> Imagem
                     </button>
+                    <button onClick={addLinkField} className={ui.secondary} title="Um texto seu, como «Confirmar presença», que abre a página pessoal de cada convidado">
+                      <LinkIcon size={16} /> Link
+                    </button>
+                    {firstTable && (
+                      <button onClick={addTableField} className={ui.secondary} title="«Mesa 4», com a mesa de cada convidado na lista">
+                        <Armchair size={16} /> Mesa
+                      </button>
+                    )}
                   </div>
                   {fields.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-ink/15 p-5 text-center">
@@ -1202,7 +1336,7 @@ export default function Editor() {
                             ? rule
                               ? `Só ${rule}`
                               : "Igual em todos"
-                            : f.kind === "qr" || f.column === LINK_COLUMN
+                            : f.kind === "qr" || f.link || f.column === LINK_COLUMN
                               ? "Link pessoal"
                               : f.column
                                 ? `Coluna «${f.column}»`
@@ -1219,7 +1353,7 @@ export default function Editor() {
                               }`}
                             >
                               <span className={f.id === selectedId ? "text-wine" : "text-muted"}>
-                                <FieldIcon kind={f.kind} />
+                                <FieldIcon kind={f.kind} link={f.link} />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{f.label}</span>
@@ -1234,6 +1368,14 @@ export default function Editor() {
                     </ul>
                   )}
                   </section>
+                  <div className="border-t border-hairline pt-4">
+                    <button onClick={downloadCurrent} disabled={!fontsReady || downloading} className={`${ui.ghost} w-full`} data-download-current>
+                      {downloading ? <LoaderCircle size={16} className="animate-spin" /> : <FileDown size={16} />} Descarregar PDF
+                    </button>
+                    <p className={`${ui.hint} mt-1.5 text-center`}>
+                      {previewRow ? "O convite que está a ver, como está agora." : "O convite como está agora, sem precisar da lista."}
+                    </p>
+                  </div>
                 </>
               )}
 
@@ -1296,17 +1438,28 @@ export default function Editor() {
 
                   <div className="space-y-2 border-t border-hairline pt-4">
                     <p className="text-[13px] font-semibold text-ink">Os PDFs</p>
-                    <button
-                      onClick={() => setDialog("generate")}
-                      disabled={!fontsReady || guestCount === 0 || fields.length === 0}
-                      className={`${ui.primary} w-full py-3 text-base`}
-                    >
-                      <FileDown size={18} /> Gerar convites{guestCount ? ` (${guestCount})` : ""}
-                    </button>
+                    {guestCount > 0 && fields.length > 0 ? (
+                      <>
+                        <button onClick={() => setDialog("generate")} disabled={!fontsReady} className={`${ui.primary} w-full py-3 text-base`}>
+                          <FileDown size={18} /> Gerar convites ({guestCount})
+                        </button>
+                        <button onClick={downloadCurrent} disabled={!fontsReady || downloading} className={`${ui.ghost} w-full`} data-download-current>
+                          {downloading ? <LoaderCircle size={16} className="animate-spin" /> : <FileDown size={16} />} Descarregar só este
+                        </button>
+                      </>
+                    ) : (
+                      <button onClick={downloadCurrent} disabled={!fontsReady || downloading} className={`${ui.primary} w-full py-3 text-base`} data-download-current>
+                        {downloading ? <LoaderCircle size={18} className="animate-spin" /> : <FileDown size={18} />} Descarregar o convite
+                      </button>
+                    )}
                     <button onClick={generate} disabled={!fontsReady || busy} className={`${ui.ghost} w-full`} title="Cria o PDF do convidado que está a ver e compara-o com o ecrã">
                       {busy ? <LoaderCircle size={16} className="animate-spin" /> : <ScanEye size={16} />} Verificar a impressão
                     </button>
-                    <p className={ui.hint}>Um PDF por convidado, para imprimir ou enviar por WhatsApp ou email.</p>
+                    <p className={ui.hint}>
+                      {guestCount > 0 && fields.length > 0
+                        ? "Um PDF por convidado, para imprimir ou enviar por WhatsApp ou email."
+                        : "O convite como está agora. Junte a lista de convidados para ter um PDF com o nome de cada um."}
+                    </p>
                   </div>
 
                   <div className="space-y-2 border-t border-hairline pt-4">
@@ -1410,6 +1563,8 @@ export default function Editor() {
                   setGuestView("invite");
                 }}
                 onImport={() => setDialog("import")}
+                floorPlan={floorPlan}
+                onFloorPlanChange={setFloorPlan}
               />
             </div>
           )}
@@ -1570,6 +1725,7 @@ export default function Editor() {
                       <div
                         key={f.id}
                         data-field={f.id}
+                        data-shows={layouts[f.id]?.lines.map((l) => l.text).join(" ")}
                         onPointerDown={(e) => startDrag(e, f, "move")}
                         onPointerMove={onDragMove}
                         onPointerUp={endDrag}
@@ -1780,7 +1936,7 @@ export default function Editor() {
           design={design}
           fields={fields}
           fonts={fonts}
-          guests={guests}
+          guests={outputGuests ?? guests}
           prepareRows={prepareRows}
           onClose={() => setDialog(null)}
           onShowGuest={(i) => {
@@ -1793,7 +1949,8 @@ export default function Editor() {
   );
 }
 
-function FieldIcon({ kind }: { kind: Field["kind"] }) {
+function FieldIcon({ kind, link }: { kind: Field["kind"]; link?: boolean }) {
+  if (link) return <LinkIcon size={18} />;
   if (kind === "qr") return <QrCode size={18} />;
   if (kind === "image") return <ImageIcon size={18} />;
   return <Type size={18} />;

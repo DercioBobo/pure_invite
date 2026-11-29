@@ -306,3 +306,27 @@ describe("elements only on some invites", () => {
     expect(await text(2)).not.toContain("Lugar reservado");
   });
 });
+
+describe("Link element", () => {
+  it("prints its own text with the guest's link behind it", async () => {
+    const { valuesFor } = await import("./guests");
+    const { LINK_COLUMN } = await import("./qr");
+    const link = field({ id: "l", label: "Link", text: "Confirmar presença", link: true, fontId: "prata", maxSize: 14 });
+    const row = { Nome: "Ana", Link: "x", [LINK_COLUMN]: "https://exemplo.co.mz/r/abc" };
+    const values = valuesFor([link], row);
+    expect(values.l).toBe("Confirmar presença");
+    const out = await generatePdf(await sampleDesign(), [link], fonts, values);
+    expect((await textItems(out)).map((t) => t.str)).toContain("Confirmar presença");
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    const annots = await (await doc.getPage(1)).getAnnotations();
+    expect(annots.map((a) => a.url)).toEqual(["https://exemplo.co.mz/r/abc"]);
+  });
+
+  it("without a link (no guest yet) it is just text", async () => {
+    const { valuesFor } = await import("./guests");
+    const link = field({ id: "l", text: "Confirmar presença", link: true, fontId: "prata" });
+    const out = await generatePdf(await sampleDesign(), [link], fonts, valuesFor([link], null));
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    expect(await (await doc.getPage(1)).getAnnotations()).toEqual([]);
+  });
+});

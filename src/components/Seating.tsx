@@ -17,12 +17,15 @@ export function TablesView({
   list,
   nameColumn,
   column,
+  planTables = [],
   onOpenTable,
   onAddColumn,
 }: {
   list: GuestList;
   nameColumn: string;
   column: string | null;
+  /** Tables on the room plan: shown here even while nobody sits there. */
+  planTables?: (string | undefined)[];
   onOpenTable: (key: string) => void;
   onAddColumn: () => void;
 }) {
@@ -38,11 +41,11 @@ export function TablesView({
     );
   }
 
-  const groups = groupByTable(list, column);
+  const groups = groupByTable(list, column, planTables);
   const tables = groups.filter((g) => g.key !== "");
   const without = groups.find((g) => g.key === "");
 
-  if (list.rows.length === 0 || tables.length === 0) {
+  if (tables.length === 0) {
     return (
       <div className="mx-auto max-w-md px-6 py-16 text-center">
         <p className="font-display text-[26px] font-semibold">Ainda ninguém tem mesa</p>
@@ -58,7 +61,7 @@ export function TablesView({
       <p className="text-sm text-muted" data-tables-summary>
         {(() => {
           const seated = tables.flatMap((g) => g.rows);
-          const people = peopleIn(list, seated);
+          const people = peopleIn(list, seated, nameColumn);
           return people === null
             ? `${plural(seated.length, "convidado", "convidados")} em ${plural(tables.length, "mesa", "mesas")}.`
             : `${plural(seated.length, "convite", "convites")} (${plural(people, "pessoa", "pessoas")}) em ${plural(tables.length, "mesa", "mesas")}.`;
@@ -86,7 +89,7 @@ export function TablesView({
 
 function TableCard({ group, list, nameColumn, onOpen }: { group: TableGroup; list: GuestList; nameColumn: string; onOpen: () => void }) {
   const names = group.rows.map((i) => list.rows[i][nameColumn] || "Sem nome");
-  const people = peopleIn(list, group.rows);
+  const people = peopleIn(list, group.rows, nameColumn);
   const none = group.key === "";
   return (
     <button
@@ -110,6 +113,7 @@ function TableCard({ group, list, nameColumn, onOpen }: { group: TableGroup; lis
           </span>
         ))}
         {names.length > SHOWN && <span className="block pt-1 text-[13px] text-muted">e mais {names.length - SHOWN}</span>}
+        {names.length === 0 && <span className="block py-0.5 text-[13px] text-muted">Ainda ninguém. Clique para pôr convidados.</span>}
       </span>
     </button>
   );
