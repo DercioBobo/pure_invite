@@ -1,7 +1,8 @@
-import { PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, rgb, setCharacterSpacing } from "pdf-lib";
+import { LineCapStyle, LineJoinStyle, PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, setLineJoin } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
 import { fieldsFor, fileNames, linkKey, valuesFor } from "./guests";
+import { fieldIcon, ICON_GRID, ICON_PATHS, ICON_STROKE } from "./icons";
 import { layoutField, toPdfY } from "./layout";
 import { containIn } from "./image";
 import { LINK_COLUMN, layoutQr } from "./qr";
@@ -114,7 +115,25 @@ export class InviteWriter {
       if (!loaded) throw new Error(`Font not loaded: ${field.fontId}`);
 
       const L = layoutField(loaded.font, field, values[field.id] ?? "");
-      if (L.lines.length === 0) continue; // empty fields are hidden
+      if (L.lines.length === 0 && !L.icon) continue; // empty fields are hidden
+      const url = field.link || field.map !== undefined ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
+
+      const icon = fieldIcon(field);
+      if (L.icon && icon) {
+        const top = originY + toPdfY(pageHeight, L.icon.y);
+        page.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
+        page.drawSvgPath(ICON_PATHS[icon], {
+          x: originX + L.icon.x,
+          y: top,
+          scale: L.icon.size / ICON_GRID,
+          borderColor: hexToRgb(field.color),
+          borderWidth: ICON_STROKE,
+          borderLineCap: LineCapStyle.Round,
+        });
+        page.pushOperators(popGraphicsState());
+        if (url) addLink(out, page, [originX + L.icon.x, top - L.icon.size, originX + L.icon.x + L.icon.size, top], url);
+      }
+      if (L.lines.length === 0) continue;
 
       let pdfFont = cache.fonts.get(field.fontId);
       if (!pdfFont) {
@@ -126,7 +145,6 @@ export class InviteWriter {
       for (const line of L.lines) {
         const baseY = originY + toPdfY(pageHeight, line.baseline);
         page.drawText(line.text, { x: originX + line.x, y: baseY, size: L.size, font: pdfFont, color: hexToRgb(field.color) });
-        const url = field.link || field.map !== undefined ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
         if (url) {
           const { ascent, descent } = loaded.font;
           addLink(out, page, [originX + line.x, baseY + descent * L.scale, originX + line.x + line.width, baseY + ascent * L.scale], url);

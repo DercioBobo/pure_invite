@@ -1,4 +1,5 @@
 import type { Font } from "@pdf-lib/fontkit";
+import type { IconMode, IconName } from "./icons";
 
 export type Align = "left" | "center" | "right";
 export type VAlign = "top" | "middle" | "bottom";
@@ -51,6 +52,10 @@ export interface Field {
    * the same on every invite. A pasted link, or an address searched on Google Maps.
    */
   map?: string;
+  /** Text only: the icon that goes with this element (Local, Link and the map have theirs already). */
+  icon?: IconName;
+  /** Text only: just the text (default), the icon before the text, or just the icon. */
+  iconMode?: IconMode;
   /** QR only: white square behind the code so it scans on dark designs. */
   qrBackground: boolean;
   /** Image only: the picture as a data URL (PNG or JPEG), drawn to fit inside the box. */

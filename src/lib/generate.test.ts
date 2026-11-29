@@ -343,3 +343,69 @@ describe("Local element", () => {
     expect(annots.map((a) => a.url)).toEqual(["https://www.google.com/maps/search/?api=1&query=Jardim%20Tunduru%2C%20Maputo"]);
   });
 });
+
+describe("element icons", () => {
+  const font = () => fonts["prata"].font;
+  const venue = (over: Partial<Field> = {}) =>
+    field({ id: "m", label: "Local", text: "Ver no mapa", map: "Maputo", fontId: "prata", maxSize: 14, minSize: 6, x: 100, y: 200, w: 200, h: 30, ...over });
+
+  it("Ícone e texto: the icon sits before the text, and the pair stays centred", async () => {
+    const { layoutField } = await import("./layout");
+    const plain = layoutField(font(), venue(), "Ver no mapa");
+    const both = layoutField(font(), venue({ iconMode: "both" }), "Ver no mapa");
+    expect(plain.icon).toBeUndefined();
+    expect(both.icon).toBeDefined();
+    const icon = both.icon!;
+    const line = both.lines[0];
+    expect(icon.size).toBeCloseTo(both.size, 5);
+    expect(icon.x + icon.size).toBeLessThan(line.x); // a gap, then the text
+    const left = icon.x - 100;
+    const right = 300 - (line.x + line.width);
+    expect(left).toBeCloseTo(right, 3); // centred as one
+    expect(icon.y).toBeLessThan(line.baseline); // up beside the letters
+    expect(icon.y + icon.size).toBeGreaterThan(line.baseline - both.size);
+  });
+
+  it("the icon's room counts when the text is shrunk to fit", async () => {
+    const { layoutField } = await import("./layout");
+    const narrow = { w: 90, maxSize: 30 };
+    const plain = layoutField(font(), venue(narrow), "Ver no mapa");
+    const both = layoutField(font(), venue({ ...narrow, iconMode: "both" }), "Ver no mapa");
+    expect(both.size).toBeLessThan(plain.size);
+    expect(both.icon!.x).toBeGreaterThanOrEqual(100 - 1e-6);
+    expect(both.lines[0].x + both.lines[0].width).toBeLessThanOrEqual(190 + 1e-6);
+  });
+
+  it("Só ícone: just the icon, in the box; nothing when there is no value", async () => {
+    const { layoutField } = await import("./layout");
+    const only = layoutField(font(), venue({ iconMode: "icon" }), "Ver no mapa");
+    expect(only.lines).toEqual([]);
+    expect(only.icon!.size).toBeCloseTo(Math.min(14 * 1.4, 30), 5);
+    expect(only.icon!.x).toBeCloseTo(100 + (200 - only.icon!.size) / 2, 5);
+    const mesa = field({ id: "t", column: "Mesa", prefix: "Mesa ", icon: "table", iconMode: "both", fontId: "prata" });
+    expect(layoutField(font(), mesa, "").icon).toBeUndefined();
+    expect(layoutField(font(), mesa, "4").icon).toBeDefined();
+  });
+
+  it("the PDF draws the icon as a line drawing, and the icon opens the link too", async () => {
+    const { valuesFor } = await import("./guests");
+    const f = venue({ iconMode: "both" });
+    const out = await generatePdf(await sampleDesign(), [f], fonts, valuesFor([f], null));
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    const page = await doc.getPage(1);
+    const ops = await page.getOperatorList();
+    expect(ops.fnArray).toContain(pdfjs.OPS.setLineCap);
+    expect(ops.fnArray).toContain(pdfjs.OPS.setLineJoin);
+    const annots = await page.getAnnotations();
+    expect(annots).toHaveLength(2); // the icon and the text
+    expect(new Set(annots.map((a) => a.url))).toEqual(new Set(["https://www.google.com/maps/search/?api=1&query=Maputo"]));
+  });
+
+  it("every icon path is understood by the PDF writer", async () => {
+    const { ICON_PATHS } = await import("./icons");
+    for (const icon of Object.keys(ICON_PATHS) as (keyof typeof ICON_PATHS)[]) {
+      const f = field({ id: icon, text: "x", icon, iconMode: "icon", fontId: "prata" });
+      await expect(generatePdf(await sampleDesign(), [f], fonts)).resolves.toBeInstanceOf(Uint8Array);
+    }
+  });
+});

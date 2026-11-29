@@ -4,7 +4,7 @@ import JSZip from "jszip";
 import jsQR from "jsqr";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { existsSync, readFileSync } from "node:fs";
-import { goStep, guestCount as expectGuestCount, pasteGuests } from "./helpers";
+import { addElement, addOption, goStep, guestCount as expectGuestCount, pasteGuests } from "./helpers";
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -75,17 +75,16 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await expectGuestCount(page, 3);
 
   await goStep(page, "Convite");
-  const elements = page.getByRole("region", { name: "Elementos" });
   // No personal links before the account: no QR code or Link to add yet.
-  await expect(elements.getByRole("button", { name: "QR code", exact: true })).toHaveCount(0);
-  await expect(elements.getByRole("button", { name: "Link", exact: true })).toHaveCount(0);
+  await expect(await addOption(page, "QR code")).toBeDisabled();
+  await expect(await addOption(page, "Link")).toBeDisabled();
 
   // Save to the account.
   await page.getByRole("button", { name: "Guardar na conta" }).click();
   await expect(page.locator('[data-sync-status="synced"]')).toBeVisible({ timeout: 30_000 });
   await goStep(page, "Convite");
-  await expect(elements.getByRole("button", { name: "Link", exact: true })).toBeVisible(); // now each guest has a link
-  await elements.getByRole("button", { name: "QR code", exact: true }).click();
+  await expect(await addOption(page, "Link")).toBeEnabled(); // now each guest has a link
+  await addElement(page, "QR code");
   await expect(page.locator("[data-qr]")).toHaveCount(1);
 
   const { data: events } = await admin.from("events").select("id, name").eq("owner_id", userId);

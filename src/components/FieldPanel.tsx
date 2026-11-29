@@ -1,7 +1,8 @@
 "use client";
 
 import { isLink, mapUrl } from "@/lib/maps";
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, ImageUp, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Armchair, ChevronDown, ImageUp, Link as LinkIcon, MapPin, Trash2, UsersRound } from "lucide-react";
+import { fieldIcon, iconModeOf, type IconMode, type IconName } from "@/lib/icons";
 import { useRef, useState, type ReactNode } from "react";
 import { fieldShows } from "@/lib/guests";
 import { readPlacedImage } from "@/lib/image";
@@ -303,6 +304,7 @@ export default function FieldPanel({
             <p className={ui.hint}>No PDF, tocar no texto abre o mapa.</p>
           </div>
         )}
+        {fieldIcon(field) && <IconModePicker field={field} onChange={onChange} />}
       </Group>
 
       <Group title="Letra">
@@ -577,5 +579,27 @@ function Visibility({
         </>
       )}
     </Group>
+  );
+}
+
+const ICON_COMPONENTS: Record<IconName, typeof MapPin> = { map: MapPin, link: LinkIcon, table: Armchair, people: UsersRound };
+
+/** Só texto / Ícone e texto / Só ícone, for elements that have an icon. */
+function IconModePicker({ field, onChange }: { field: Field; onChange: (patch: Partial<Field>) => void }) {
+  const Icon = ICON_COMPONENTS[fieldIcon(field)!];
+  return (
+    <div className="space-y-1.5">
+      <span className={ui.label}>Ícone</span>
+      <Segmented<IconMode>
+        label="Ícone"
+        value={iconModeOf(field)}
+        onChange={(iconMode) => onChange({ iconMode })}
+        options={[
+          { value: "text", label: "Texto", title: "Só o texto" },
+          { value: "both", label: (<><Icon size={15} /> Texto</>), title: "O ícone e o texto" },
+          { value: "icon", label: <Icon size={16} aria-label="Só o ícone" />, title: "Só o ícone" },
+        ]}
+      />
+    </div>
   );
 }

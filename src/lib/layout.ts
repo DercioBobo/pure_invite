@@ -1,4 +1,5 @@
 import type { Font, Glyph } from "@pdf-lib/fontkit";
+import { fieldIcon, iconModeOf } from "./icons";
 import type { Align, Field, Fit, VAlign } from "./types";
 
 export interface Box {
@@ -20,6 +21,8 @@ export interface FitStyle {
   lineHeight?: number;
   /** Extra space after each letter, in 1/1000 of the font size (like Canva). */
   letterSpacing?: number;
+  /** Room kept before the first line (an icon), as a multiple of the font size. */
+  lead?: number;
 }
 
 export interface LaidLine {
@@ -43,6 +46,8 @@ export interface TextLayout {
   lines: LaidLine[];
   /** True when even minSize does not fit in the box. */
   overflow: boolean;
+  /** The element's icon: top-left corner and size, in points (page top-left origin). */
+  icon?: { x: number; y: number; size: number };
 }
 
 /** What a field actually prints for a value: prefix/suffix only around a non-empty value, then case. */
@@ -74,6 +79,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
   const fit = style.fit ?? "shrink";
   const maxLines = Math.max(1, Math.floor(style.maxLines ?? 2));
   const lineHeight = style.lineHeight ?? 1.2;
+  const lead = style.lead ?? 0;
 
   // Width at size 1 pt of a run of glyphs: advances + spacing between letters.
   const measureCache = new Map<string, { adv: number; count: number }>();
@@ -103,7 +109,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
       let cur = "";
       for (const w of words) {
         const next = cur ? `${cur} ${w}` : w;
-        if (!cur || unitWidth(next) * s <= box.w) cur = next;
+        if (!cur || (unitWidth(next) + (out.length === 0 ? lead : 0)) * s <= box.w) cur = next;
         else {
           out.push(cur);
           cur = w;
@@ -114,7 +120,11 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     };
     const fits = (s: number) => {
       const ls_ = breakLines(s);
-      return ls_.length <= maxLines && ls_.every((l) => unitWidth(l) * s <= box.w + 1e-6) && blockHeight(ls_.length, s) <= box.h + 1e-6;
+      return (
+        ls_.length <= maxLines &&
+        ls_.every((l, i) => (unitWidth(l) + (i === 0 ? lead : 0)) * s <= box.w + 1e-6) &&
+        blockHeight(ls_.length, s) <= box.h + 1e-6
+      );
     };
 
     if (!fits(size)) {
@@ -134,7 +144,7 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     }
     lines = breakLines(size);
   } else if (text) {
-    const uw = unitWidth(text);
+    const uw = unitWidth(text) + lead;
     if (uw > 0) size = Math.min(size, box.w / uw);
     size = Math.min(size, (box.h * upm) / lineUnits);
     if (size < style.minSize) {
@@ -153,9 +163,11 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
     // Re-layout the final line exactly as pdf-lib will encode it.
     const glyphs = font.layout(lineText).glyphs;
     const width = glyphs.reduce((sum, g) => sum + g.advanceWidth * scale, 0) + Math.max(0, glyphs.length - 1) * spacing;
-    let x = box.x + (box.w - width) / 2;
+    const before = i === 0 ? lead * size : 0; // the icon's room, on the first line
+    let x = box.x + (box.w - width - before) / 2;
     if (style.align === "left") x = box.x;
-    if (style.align === "right") x = box.x + box.w - width;
+    if (style.align === "right") x = box.x + box.w - width - before;
+    x += before;
     const positions: number[] = [];
     let pen = x;
     for (const g of glyphs) {
@@ -168,9 +180,36 @@ export function layoutText(font: Font, rawText: string, box: Box, style: FitStyl
   return { size, scale, spacing, lines: laid, overflow };
 }
 
-/** Lays out a field for one value (prefix, suffix and uppercase applied). */
+/** The icon's size and the gap after it, as multiples of the font size. */
+const ICON_EM = 1;
+const ICON_GAP = 0.32;
+/** "Só ícone": the icon alone is a little bigger than the letters would be. */
+const ICON_ALONE = 1.4;
+
+/**
+ * Lays out a field for one value (prefix, suffix and uppercase applied), with its icon
+ * when it shows one. Nothing (not even the icon) when there is no value.
+ */
 export function layoutField(font: Font, field: Field, rawValue: string): TextLayout {
-  return layoutText(font, displayText(field, rawValue), field, field);
+  const text = displayText(field, rawValue);
+  const mode = iconModeOf(field);
+  if (mode === "text" || !fieldIcon(field) || !text) return layoutText(font, text, field, field);
+
+  if (mode === "icon") {
+    const size = Math.min(field.maxSize * ICON_ALONE, field.w, field.h);
+    const x = field.align === "left" ? field.x : field.align === "right" ? field.x + field.w - size : field.x + (field.w - size) / 2;
+    const vAlign = field.vAlign ?? "middle";
+    const y = vAlign === "top" ? field.y : vAlign === "bottom" ? field.y + field.h - size : field.y + (field.h - size) / 2;
+    return { size: field.maxSize, scale: field.maxSize / font.unitsPerEm, spacing: 0, lines: [], overflow: false, icon: { x, y, size } };
+  }
+
+  const L = layoutText(font, text, field, { ...field, lead: ICON_EM + ICON_GAP });
+  const first = L.lines[0];
+  if (!first) return L;
+  const size = L.size * ICON_EM;
+  // Centred on the middle of the small letters, just before the text.
+  const middle = first.baseline - L.size * 0.36;
+  return { ...L, icon: { x: first.x - (ICON_EM + ICON_GAP) * L.size, y: middle - size / 2, size } };
 }
 
 /** Top-left (screen/editor) y → PDF y (origin bottom-left). The one conversion. */

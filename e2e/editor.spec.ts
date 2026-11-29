@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { goStep, openMore, pasteGuests, showInvitation, startWithSample } from "./helpers";
+import { addElement, goStep, openMore, pasteGuests, showInvitation, startWithSample } from "./helpers";
 
 const num = async (page: Page, label: string) => parseFloat(await page.getByLabel(label).inputValue());
 
@@ -115,7 +115,7 @@ test("the invitation can be downloaded as it is, with or without a guest list", 
   expect((await fs.readFile((await d1.path())!)).subarray(0, 5).toString()).toBe("%PDF-");
 
   // Enviar without a list offers the download instead of a disabled button.
-  await page.getByRole("button", { name: "Texto", exact: true }).click();
+  await addElement(page, "Texto");
   await goStep(page, "Enviar");
   await expect(page.getByRole("button", { name: /Gerar convites/ })).toHaveCount(0);
   const second = page.waitForEvent("download");
@@ -135,7 +135,7 @@ test("the Texto button adds texts that never land on top of each other", async (
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
   await goStep(page, "Convite");
-  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Texto", exact: true }).click();
+  for (let i = 0; i < 3; i++) await addElement(page, "Texto");
   const boxes = await page.locator("[data-field]").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
   expect(boxes).toHaveLength(3);
   for (let i = 0; i < boxes.length; i++)

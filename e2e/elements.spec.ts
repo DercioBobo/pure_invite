@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { goStep, guestCount, pasteGuests, startWithSample } from "./helpers";
+import { addElement, addOption, goStep, guestCount, pasteGuests, startWithSample } from "./helpers";
 
 // A 2×1 PNG: twice as wide as it is tall.
 const PNG_2x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGP4z8DAwMDAAAAOAgH/2bl8MAAAAABJRU5ErkJggg==", "base64");
@@ -15,8 +15,8 @@ test("Nr de convidados: «Válido para N pessoas», numbers only, counted from t
   const elements = page.getByRole("region", { name: "Elementos" });
 
   // Not in the list yet: the element is not offered, and the panel says when it will be.
-  await expect(elements.getByRole("button", { name: "Nr convidados", exact: true })).toHaveCount(0);
-  await expect(page.locator("[data-more-elements]")).toContainText("Nr de convidados");
+  await expect(await addOption(page, "Nr convidados")).toBeDisabled();
+  await expect(elements.getByText("Com a coluna «Nr de convidados» na lista")).toBeVisible();
 
   // A list with the column: an empty cell counts from the name; numbers only.
   await pasteGuests(page, "Nome\tMesa\tNr de convidados\nFamília Sitoe\t\t\n");
@@ -29,7 +29,7 @@ test("Nr de convidados: «Válido para N pessoas», numbers only, counted from t
   await expect(seats).toHaveValue("5");
 
   await goStep(page, "Convite");
-  await elements.getByRole("button", { name: "Nr convidados", exact: true }).click();
+  await addElement(page, "Nr convidados");
   await expect(page.getByLabel("Nome do campo")).toHaveValue("Nr de convidados");
   await expect(page.getByLabel("O que escrever")).toHaveValue("Nr de convidados");
   await expect(page.locator("[data-field]")).toHaveCount(2); // the name + Nr de convidados
@@ -114,22 +114,23 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   const elements = page.getByRole("region", { name: "Elementos" });
 
   // No tables in the list yet: no «Mesa» element.
-  await expect(elements.getByRole("button", { name: "Mesa", exact: true })).toHaveCount(0);
+  await expect(await addOption(page, "Mesa")).toBeDisabled();
 
   // Link: only once the invite is in the account (each guest's link comes from there).
-  await expect(elements.getByRole("button", { name: "Link", exact: true })).toHaveCount(0);
-  await expect(page.locator("[data-more-elements]")).toContainText("guardar o convite na conta");
+  await expect(await addOption(page, "Link")).toBeDisabled();
+  await expect(await addOption(page, "QR code")).toBeDisabled();
+  await expect(elements.getByText("Depois de guardar o convite na conta")).toHaveCount(2);
 
   // Guests with tables: «Mesa» appears.
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nRui Tembe\t\n");
   await goStep(page, "Convite");
   await expect(page.locator("[data-field]")).toHaveCount(1); // the name added for the list
-  await elements.getByRole("button", { name: "Mesa", exact: true }).click();
+  await addElement(page, "Mesa");
   await expect(page.getByLabel("O que escrever")).toHaveValue("Mesa");
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Mesa 4");
 
   // Local: a text with the venue's map behind it; an address becomes a Google Maps search.
-  await elements.getByRole("button", { name: "Local", exact: true }).click();
+  await addElement(page, "Local");
   await expect(page.getByLabel("O que escrever")).toHaveCount(0);
   await expect(elements.getByText("Falta o local no mapa")).toBeVisible();
   await page.getByLabel("Local no mapa").fill("Jardim Tunduru, Maputo");
@@ -138,5 +139,14 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   await expect(page.locator("[data-map-open]")).toHaveAttribute("href", "https://maps.app.goo.gl/AbC123");
   await expect(elements.getByText("Mapa do local")).toBeVisible();
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Ver no mapa");
+
+  // Icon: Local starts with icon and text; it can be text only or icon only.
+  const icons = page.getByRole("group", { name: "Ícone" });
+  await expect(page.locator('[data-icon="map"]')).toHaveCount(1);
+  await icons.getByTitle("Só o texto").click();
+  await expect(page.locator('[data-icon="map"]')).toHaveCount(0);
+  await icons.getByTitle("Só o ícone").click();
+  await expect(page.locator('[data-icon="map"]')).toHaveCount(1);
+  await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "");
   expect(errors).toEqual([]);
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { designFromPdfBytes, loadDesign, renderDesign, renderPdf } from "@/lib/design";
 import { DEFAULT_FONT_ID, FONTS, loadFont } from "@/lib/fonts";
 import { generatePdf, makeSamplePdf } from "@/lib/generate";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/guests";
 import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
+import { fieldIcon, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
 import { mapUrl } from "@/lib/maps";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
 import { deleteEvent, loadEventDetails, openEvent, renameEvent } from "@/lib/sync";
@@ -52,6 +53,7 @@ import {
   ListChecks,
   Link as LinkIcon,
   MapPin,
+  Plus,
   Armchair,
   FileDown,
   FileText,
@@ -388,6 +390,8 @@ export default function Editor() {
   const account = useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf: guestName });
   // Each guest's own link exists once the invite is saved in the account.
   const hasLinks = !!(account.userId && eventId);
+  /** Elementos → Adicionar is open. */
+  const [adding, setAdding] = useState(false);
 
   async function saveToAccount() {
     if (!design) return;
@@ -579,6 +583,7 @@ export default function Editor() {
       label: "Nr de convidados",
       text: "2",
       column,
+      icon: "people",
       prefix: "Válido para ",
       suffix: " pessoas",
       suffixOne: " pessoa",
@@ -612,6 +617,7 @@ export default function Editor() {
       label: "Link",
       text: "Confirmar presença",
       link: true,
+      iconMode: "both",
       x: (design.widthPt - w) / 2,
       y: Math.max(0, design.heightPt - h - 40),
       w,
@@ -639,6 +645,7 @@ export default function Editor() {
       label: "Local",
       text: "Ver no mapa",
       map: "",
+      iconMode: "both",
       x: (design.widthPt - w) / 2,
       y: Math.min(design.heightPt - h - 28, design.heightPt * 0.86),
       w,
@@ -666,6 +673,7 @@ export default function Editor() {
       label: "Mesa",
       text: firstTable || "4",
       column: listTableCol,
+      icon: "table",
       prefix: "Mesa ",
       x: (design.widthPt - w) / 2,
       y: Math.min(design.heightPt - h - 24, design.heightPt * 0.7),
@@ -683,6 +691,24 @@ export default function Editor() {
     setCompare("off");
     if (!numbered && firstTable) setNotice({ kind: "info", text: `Antes do valor está «Mesa ». Se as mesas têm nomes, apague-o em «Mais opções».` });
   };
+
+  /** What «Adicionar» offers; `off` says why an element can't be added yet. */
+  const accountOff = hasLinks ? null : "Depois de guardar o convite na conta";
+  const addable: AddOptionProps[] = [
+    { name: "Texto", hint: "O nome do convidado ou um texto seu", icon: <Type size={17} />, onPick: addTextField },
+    { name: "Imagem", hint: "Logótipo, monograma ou fotografia", icon: <ImageIcon size={17} />, onPick: () => imageFileRef.current?.click() },
+    { name: "Local", hint: "«Ver no mapa»: abre o Google Maps", icon: <MapPin size={17} />, onPick: addVenueField },
+    { name: "Mesa", hint: "«Mesa 4»: a mesa de cada convidado", icon: <Armchair size={17} />, onPick: addTableField, off: firstTable ? null : "Quando a lista tiver mesas" },
+    {
+      name: "Nr convidados",
+      hint: "«Válido para 2 pessoas»",
+      icon: <UsersRound size={17} />,
+      onPick: addPeopleField,
+      off: seatsCol ? null : "Com a coluna «Nr de convidados» na lista",
+    },
+    { name: "QR code", hint: "Abre a página de cada convidado", icon: <QrCode size={17} />, onPick: addQrField, off: accountOff },
+    { name: "Link", hint: "«Confirmar presença», com o link de cada um", icon: <LinkIcon size={17} />, onPick: addLinkField, off: accountOff },
+  ];
 
   /** A picture (logo, monogram, photo), the same on every invite. */
   async function addImageField(file: File) {
@@ -1326,52 +1352,41 @@ export default function Editor() {
                   </section>
 
                   <section className="space-y-3 border-t border-hairline pt-4" aria-label="Elementos">
-                  <GroupTitle>Elementos</GroupTitle>
-                  <div className="grid grid-cols-2 gap-2 [&>button]:whitespace-nowrap [&>button]:px-2 [&_svg]:shrink-0">
-                    <button onClick={addTextField} className={ui.secondary}>
-                      <Type size={16} /> Texto
+                  <div className="flex items-center justify-between gap-2">
+                    <GroupTitle>Elementos{fields.length > 0 ? ` (${fields.length})` : ""}</GroupTitle>
+                    <button
+                      onClick={() => setAdding((v) => !v)}
+                      aria-expanded={adding}
+                      aria-label="Adicionar elemento"
+                      className={`${adding ? ui.secondary : ui.primary} px-3 py-1.5 text-[13px]`}
+                    >
+                      {adding ? <X size={15} /> : <Plus size={15} />} {adding ? "Fechar" : "Adicionar"}
                     </button>
-                    {hasLinks && (
-                      <button onClick={addQrField} className={ui.secondary} title="Um QR code que abre a página pessoal de cada convidado">
-                        <QrCode size={16} /> QR code
-                      </button>
-                    )}
-                    {seatsCol && (
-                      <button onClick={addPeopleField} className={ui.secondary} title="«Válido para 2 pessoas», com o número de cada convidado">
-                        <UsersRound size={16} /> Nr convidados
-                      </button>
-                    )}
-                    <button onClick={() => imageFileRef.current?.click()} className={ui.secondary} title="Um logótipo, monograma ou fotografia, igual em todos os convites">
-                      <ImageIcon size={16} /> Imagem
-                    </button>
-                    {hasLinks && (
-                      <button onClick={addLinkField} className={ui.secondary} title="Um texto seu, como «Confirmar presença», que abre a página pessoal de cada convidado">
-                        <LinkIcon size={16} /> Link
-                      </button>
-                    )}
-                    <button onClick={addVenueField} className={ui.secondary} title="Um texto, como «Ver no mapa», que abre o local da festa no Google Maps">
-                      <MapPin size={16} /> Local
-                    </button>
-                    {firstTable && (
-                      <button onClick={addTableField} className={ui.secondary} title="«Mesa 4», com a mesa de cada convidado na lista">
-                        <Armchair size={16} /> Mesa
-                      </button>
-                    )}
                   </div>
-                  {(!seatsCol || !hasLinks || !firstTable) && (
-                    <div className="rounded-xl bg-linen/60 px-3 py-2 text-[12.5px] text-ink/75" data-more-elements>
-                      <p className="font-medium text-ink/85">Aparecem quando estiverem disponíveis:</p>
-                      <ul className="mt-1 space-y-0.5">
-                        {!seatsCol && <li>«Nr convidados»: com a coluna «Nr de convidados» na lista</li>}
-                        {!firstTable && <li>«Mesa»: quando a lista tiver mesas</li>}
-                        {!hasLinks && <li>«QR code» e «Link»: depois de guardar o convite na conta</li>}
-                      </ul>
+                  {adding && (
+                    <div
+                      className="pi-slide-in space-y-1 rounded-2xl border border-hairline bg-white p-1.5"
+                      role="group"
+                      aria-label="Elementos para adicionar"
+                      onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
+                    >
+                      {addable.filter((o) => !o.off).map((o) => (
+                        <AddOption key={o.name} {...o} onPick={() => (setAdding(false), o.onPick())} />
+                      ))}
+                      {addable.some((o) => o.off) && (
+                        <>
+                          <p className="px-2.5 pb-0.5 pt-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted">Ainda não disponíveis</p>
+                          {addable.filter((o) => o.off).map((o) => (
+                            <AddOption key={o.name} {...o} onPick={() => {}} />
+                          ))}
+                        </>
+                      )}
                     </div>
                   )}
                   {fields.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-ink/15 p-5 text-center">
                       <MousePointerClick size={22} className="mx-auto text-wine" />
-                      <p className="mt-2 text-sm font-medium">Clique em «Texto» para pôr o nome</p>
+                      <p className="mt-2 text-sm font-medium">Toque em «Adicionar» e escolha «Texto» para pôr o nome</p>
                       <p className={`${ui.hint} mt-1`}>Depois arraste-o para o sítio certo. Duplo clique no convite também põe um texto onde clicar.</p>
                     </div>
                   ) : (
@@ -1405,7 +1420,7 @@ export default function Editor() {
                               }`}
                             >
                               <span className={f.id === selectedId ? "text-wine" : "text-muted"}>
-                                <FieldIcon kind={f.kind} link={f.link} map={f.map !== undefined} />
+                                <FieldIcon kind={f.kind} icon={fieldIcon(f)} />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{f.label}</span>
@@ -1731,6 +1746,18 @@ export default function Editor() {
                   if (!L) return null;
                   return (
                     <g key={f.id} fill={f.color} opacity={hiddenHere ? 0.18 : 1} data-hidden-here={hiddenHere || undefined}>
+                      {L.icon && fieldIcon(f) && (
+                        <path
+                          data-icon={fieldIcon(f)!}
+                          d={ICON_PATHS[fieldIcon(f)!]}
+                          transform={`translate(${L.icon.x} ${L.icon.y}) scale(${L.icon.size / ICON_GRID})`}
+                          fill="none"
+                          stroke={f.color}
+                          strokeWidth={ICON_STROKE}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
                       {L.lines.flatMap((line, li) =>
                         line.glyphs.map((g, i) => (
                           <path
@@ -1853,7 +1880,7 @@ export default function Editor() {
           <aside key={selected.id} className="pi-slide-in flex w-[320px] shrink-0 flex-col border-l border-hairline bg-paper">
             <div className="flex items-center gap-3 border-b border-hairline px-5 py-4">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-wine-soft text-wine">
-                <FieldIcon kind={selected.kind} link={selected.link} map={selected.map !== undefined} />
+                <FieldIcon kind={selected.kind} icon={fieldIcon(selected)} />
               </span>
               <input
                 aria-label="Nome do campo"
@@ -2001,9 +2028,40 @@ export default function Editor() {
   );
 }
 
-function FieldIcon({ kind, link, map }: { kind: Field["kind"]; link?: boolean; map?: boolean }) {
-  if (link) return <LinkIcon size={18} />;
-  if (map) return <MapPin size={18} />;
+interface AddOptionProps {
+  name: string;
+  hint: string;
+  icon: ReactNode;
+  onPick: () => void;
+  /** Why it can't be added yet; null/undefined = available. */
+  off?: string | null;
+}
+
+/** One line of Elementos → Adicionar. */
+function AddOption({ name, hint, icon, onPick, off }: AddOptionProps) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      disabled={!!off}
+      aria-label={name}
+      data-add-element={name}
+      className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-linen/70 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+    >
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${off ? "bg-linen/60 text-muted/60" : "bg-wine-soft text-wine"}`}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-medium ${off ? "text-muted" : "text-ink"}`}>{name}</span>
+        <span className={`block text-[12px] leading-snug ${off ? "text-muted/80" : "text-muted"}`}>{off ?? hint}</span>
+      </span>
+    </button>
+  );
+}
+
+function FieldIcon({ kind, icon }: { kind: Field["kind"]; icon?: IconName | null }) {
+  if (icon === "link") return <LinkIcon size={18} />;
+  if (icon === "map") return <MapPin size={18} />;
+  if (icon === "table") return <Armchair size={18} />;
+  if (icon === "people") return <UsersRound size={18} />;
   if (kind === "qr") return <QrCode size={18} />;
   if (kind === "image") return <ImageIcon size={18} />;
   return <Type size={18} />;

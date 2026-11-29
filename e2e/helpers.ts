@@ -51,3 +51,15 @@ export async function signOut(page: Page) {
   await page.locator("[data-account]").click();
   await page.getByRole("menuitem", { name: "Sair" }).click();
 }
+
+/** Elementos → Adicionar: one of the elements to add (opens the list if needed). */
+export async function addOption(page: Page, name: string) {
+  const open = page.getByRole("region", { name: "Elementos" }).getByRole("button", { name: "Adicionar elemento" });
+  if ((await open.getAttribute("aria-expanded")) !== "true") await open.click();
+  return page.getByRole("group", { name: "Elementos para adicionar" }).getByRole("button", { name, exact: true });
+}
+
+/** Adds an element from Elementos → Adicionar. */
+export async function addElement(page: Page, name: string) {
+  await (await addOption(page, name)).click();
+}
