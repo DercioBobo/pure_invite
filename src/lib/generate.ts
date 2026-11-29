@@ -1,8 +1,8 @@
 import { LineCapStyle, LineJoinStyle, PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, setLineJoin } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
-import { fieldsFor, fileNames, linkKey, valuesFor } from "./guests";
-import { fieldIcon, ICON_GRID, ICON_PATHS, ICON_STROKE } from "./icons";
+import { fieldsFor, fileNames, linkKey, ownText, valuesFor } from "./guests";
+import { fieldIcon, ICON_FILLED, ICON_GRID, ICON_PATHS, ICON_STROKE } from "./icons";
 import { layoutField, toPdfY } from "./layout";
 import { containIn } from "./image";
 import { LINK_COLUMN, layoutQr } from "./qr";
@@ -116,21 +116,19 @@ export class InviteWriter {
 
       const L = layoutField(loaded.font, field, values[field.id] ?? "");
       if (L.lines.length === 0 && !L.icon) continue; // empty fields are hidden
-      const url = field.link || field.map !== undefined ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
+      const url = ownText(field) ? values[linkKey(field.id)] : field.column === LINK_COLUMN ? values[field.id] : "";
 
       const icon = fieldIcon(field);
       if (L.icon && icon) {
         const top = originY + toPdfY(pageHeight, L.icon.y);
-        page.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
-        page.drawSvgPath(ICON_PATHS[icon], {
-          x: originX + L.icon.x,
-          y: top,
-          scale: L.icon.size / ICON_GRID,
-          borderColor: hexToRgb(field.color),
-          borderWidth: ICON_STROKE,
-          borderLineCap: LineCapStyle.Round,
-        });
-        page.pushOperators(popGraphicsState());
+        const at = { x: originX + L.icon.x, y: top, scale: L.icon.size / ICON_GRID };
+        if (ICON_FILLED.has(icon)) {
+          page.drawSvgPath(ICON_PATHS[icon], { ...at, color: hexToRgb(field.color) });
+        } else {
+          page.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
+          page.drawSvgPath(ICON_PATHS[icon], { ...at, borderColor: hexToRgb(field.color), borderWidth: ICON_STROKE, borderLineCap: LineCapStyle.Round });
+          page.pushOperators(popGraphicsState());
+        }
         if (url) addLink(out, page, [originX + L.icon.x, top - L.icon.size, originX + L.icon.x + L.icon.size, top], url);
       }
       if (L.lines.length === 0) continue;

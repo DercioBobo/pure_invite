@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { mapUrl } from "./maps";
+import { waUrl } from "./whatsapp";
 import { LINK_COLUMN } from "./qr";
 import type { Field } from "./types";
 
@@ -208,10 +209,13 @@ export const fieldsFor = (fields: Field[], row: Record<string, string> | null) =
 export function fieldValue(field: Field, row: Record<string, string> | null): string {
   if (field.kind === "qr") return row?.[LINK_COLUMN] ?? "";
   if (field.kind === "image") return "";
-  if (field.link || field.map !== undefined) return field.text;
+  if (ownText(field)) return field.text;
   if (field.column && row) return row[field.column] ?? "";
   return field.text;
 }
+
+/** Link, Local and WhatsApp: they print their own text, with a link behind it (never a column). */
+export const ownText = (f: Pick<Field, "link" | "map" | "whatsapp">) => !!(f.link || f.map !== undefined || f.whatsapp);
 
 /** Where a "Link" element's URL is kept in the values of one invite. */
 export const linkKey = (id: string) => `${id}:link`;
@@ -222,6 +226,7 @@ export function valuesFor(fields: Field[], row: Record<string, string> | null): 
     out[f.id] = fieldValue(f, row);
     if (f.link) out[linkKey(f.id)] = row?.[LINK_COLUMN] ?? "";
     else if (f.map !== undefined) out[linkKey(f.id)] = mapUrl(f.map);
+    else if (f.whatsapp) out[linkKey(f.id)] = waUrl(f.whatsapp, row);
   }
   return out;
 }

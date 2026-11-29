@@ -16,6 +16,7 @@ import {
   parseFile,
   seatsColumn,
   linkKey,
+  ownText,
   suggestColumn,
   withIds,
   type GuestList,
@@ -23,8 +24,10 @@ import {
 } from "@/lib/guests";
 import { layoutField, type TextLayout } from "@/lib/layout";
 import { snapMove, snapResize, type Guides } from "@/lib/snap";
-import { fieldIcon, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
+import { fieldIcon, ICON_FILLED, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
+import { IconGlyph, WhatsAppLogo } from "./IconGlyph";
 import { eventMapOf, mapUrl } from "@/lib/maps";
+import { DEFAULT_MESSAGE, waNumber, waUrl } from "@/lib/whatsapp";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
 import { deleteEvent, loadEventDetails, openEvent, renameEvent, type EventDetails } from "@/lib/sync";
 import {
@@ -51,7 +54,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ListChecks,
-  Link as LinkIcon,
+  UserCheck,
   MapPin,
   Plus,
   Armchair,
@@ -383,7 +386,13 @@ export default function Editor() {
     Object.fromEntries(
       fields.flatMap((f) => [
         [f.id, f.kind === "qr" ? fieldValue(f, viewRow) || placeholderLink(origin()) : fieldValue(f, viewRow)],
-        ...(f.link ? [[linkKey(f.id), viewRow?.[LINK_COLUMN] || placeholderLink(origin())]] : f.map !== undefined ? [[linkKey(f.id), mapUrl(f.map)]] : []),
+        ...(f.link
+          ? [[linkKey(f.id), viewRow?.[LINK_COLUMN] || placeholderLink(origin())]]
+          : f.map !== undefined
+            ? [[linkKey(f.id), mapUrl(f.map)]]
+            : f.whatsapp
+              ? [[linkKey(f.id), waUrl(f.whatsapp, viewRow)]]
+              : []),
       ]),
     );
 
@@ -689,6 +698,34 @@ export default function Editor() {
     }
   }
 
+  /** «Confirmar presença por WhatsApp»: opens a chat with the hosts, the message written for each guest. */
+  const addWhatsAppField = () => {
+    if (!design) return;
+    const w = Math.min(230, design.widthPt * 0.7);
+    const h = 24;
+    const nameCol = guests ? (suggestColumn("Nome", guests.columns) ?? guests.columns[0]) : "Nome";
+    const field = withFieldDefaults({
+      id: `f${nextId.current++}`,
+      label: "WhatsApp",
+      text: "Confirmar presença por WhatsApp",
+      whatsapp: { phone: "", message: DEFAULT_MESSAGE.replace("{Nome}", `{${nameCol}}`) },
+      iconMode: "both",
+      x: (design.widthPt - w) / 2,
+      y: Math.min(design.heightPt - h - 28, design.heightPt * 0.9),
+      w,
+      h,
+      fontId: "prata",
+      maxSize: 12,
+      minSize: 7,
+      color: "#7b2142",
+      align: "center",
+    });
+    markStep();
+    setFields((fs) => [...fs, field]);
+    setSelectedId(field.id);
+    setCompare("off");
+  };
+
   /** "Mesa 4": the guest's table, from the list. */
   const addTableField = () => {
     if (!design || !listTableCol) return;
@@ -725,6 +762,7 @@ export default function Editor() {
     { name: "Texto", hint: "O nome do convidado ou um texto seu", icon: <Type size={17} />, onPick: addTextField },
     { name: "Imagem", hint: "Logótipo, monograma ou fotografia", icon: <ImageIcon size={17} />, onPick: () => imageFileRef.current?.click() },
     { name: "Local", hint: "«Ver no mapa»: abre o Google Maps", icon: <MapPin size={17} />, onPick: addVenueField },
+    { name: "WhatsApp", hint: "«Confirmar presença»: abre o WhatsApp com a mensagem", icon: <WhatsAppLogo size={17} />, onPick: addWhatsAppField },
     { name: "Mesa", hint: "«Mesa 4»: a mesa de cada convidado", icon: <Armchair size={17} />, onPick: addTableField, off: firstTable ? null : "Quando a lista tiver mesas" },
     {
       name: "Nr convidados",
@@ -734,7 +772,7 @@ export default function Editor() {
       off: seatsCol ? null : "Com a coluna «Nr de convidados» na lista",
     },
     { name: "QR code", hint: "Abre a página de cada convidado", icon: <QrCode size={17} />, onPick: addQrField, off: accountOff },
-    { name: "Link", hint: "«Confirmar presença», com o link de cada um", icon: <LinkIcon size={17} />, onPick: addLinkField, off: accountOff },
+    { name: "Link", hint: "«Confirmar presença», com o link de cada um", icon: <UserCheck size={17} />, onPick: addLinkField, off: accountOff },
   ];
 
   /** A picture (logo, monogram, photo), the same on every invite. */
@@ -950,14 +988,14 @@ export default function Editor() {
   function withNameMapping(fs: Field[], columns: string[], nameCol?: string): Field[] {
     const col = nameCol ?? suggestColumn("Nome", columns) ?? columns[0];
     let next = fs.map((f) => {
-      if (f.kind !== "text" || f.link || f.map !== undefined) return f;
+      if (f.kind !== "text" || ownText(f)) return f;
       const column = f.column && (columns.includes(f.column) || f.column === LINK_COLUMN) ? f.column : suggestColumn(f.label, columns);
       return column === f.column ? f : { ...f, column };
     });
     // Texts for the table or the number of people don't show the name: they don't count here.
     const extra = new Set([tableColumn(columns), seatsColumn(columns)].filter((c): c is string => !!c && c !== col));
     if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN && !extra.has(f.column))) return next;
-    const firstText = next.find((f) => f.kind === "text" && !f.column && !f.link && f.map === undefined);
+    const firstText = next.find((f) => f.kind === "text" && !f.column && !ownText(f));
     if (firstText) return next.map((f) => (f.id === firstText.id ? { ...f, column: col } : f));
     if (!design) return next;
     const w = Math.min(240, design.widthPt * 0.7);
@@ -1420,7 +1458,8 @@ export default function Editor() {
                     <ul className="space-y-1.5">
                       {fields.map((f) => {
                         const noMap = f.map !== undefined && !f.map.trim();
-                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : (f.kind === "text" && layouts[f.id]?.overflow) || noMap;
+                        const noPhone = !!f.whatsapp && !waNumber(f.whatsapp.phone);
+                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : (f.kind === "text" && layouts[f.id]?.overflow) || noMap || noPhone;
                         const rule = f.showIf?.column ? (f.showIf.value ? `«${f.showIf.column}» = ${f.showIf.value}` : `com «${f.showIf.column}»`) : "";
                         const only = rule ? `, só ${rule}` : "";
                         const source =
@@ -1430,6 +1469,8 @@ export default function Editor() {
                               : "Igual em todos"
                             : f.map !== undefined
                               ? "Mapa do local"
+                              : f.whatsapp
+                              ? `WhatsApp ${waNumber(f.whatsapp.phone) ? `+${waNumber(f.whatsapp.phone)}` : ""}`.trim()
                               : f.kind === "qr" || f.link || f.column === LINK_COLUMN
                               ? "Link pessoal"
                               : f.column
@@ -1452,7 +1493,7 @@ export default function Editor() {
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{f.label}</span>
                                 <span className={`block truncate text-xs ${warn ? "text-danger" : "text-muted"}`}>
-                                  {warn ? (f.kind === "qr" ? "Pequeno demais" : noMap ? "Falta o local no mapa" : "Não cabe na caixa") : source}
+                                  {warn ? (f.kind === "qr" ? "Pequeno demais" : noMap ? "Falta o local no mapa" : noPhone ? "Falta o número de WhatsApp" : "Não cabe na caixa") : source}
                                 </span>
                               </span>
                             </button>
@@ -1778,8 +1819,8 @@ export default function Editor() {
                           data-icon={fieldIcon(f)!}
                           d={ICON_PATHS[fieldIcon(f)!]}
                           transform={`translate(${L.icon.x} ${L.icon.y}) scale(${L.icon.size / ICON_GRID})`}
-                          fill="none"
-                          stroke={f.color}
+                          fill={ICON_FILLED.has(fieldIcon(f)!) ? f.color : "none"}
+                          stroke={ICON_FILLED.has(fieldIcon(f)!) ? "none" : f.color}
                           strokeWidth={ICON_STROKE}
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -2086,10 +2127,7 @@ function AddOption({ name, hint, icon, onPick, off }: AddOptionProps) {
 }
 
 function FieldIcon({ kind, icon }: { kind: Field["kind"]; icon?: IconName | null }) {
-  if (icon === "link") return <LinkIcon size={18} />;
-  if (icon === "map") return <MapPin size={18} />;
-  if (icon === "table") return <Armchair size={18} />;
-  if (icon === "people") return <UsersRound size={18} />;
+  if (icon) return <IconGlyph name={icon} size={18} />;
   if (kind === "qr") return <QrCode size={18} />;
   if (kind === "image") return <ImageIcon size={18} />;
   return <Type size={18} />;

@@ -446,3 +446,31 @@ describe("icon position", () => {
     expect(above.icon!.y).toBeGreaterThanOrEqual(200 - 1e-6);
   });
 });
+
+describe("WhatsApp element", () => {
+  it("each guest's invite opens WhatsApp with their own message", async () => {
+    const { valuesFor } = await import("./guests");
+    const wa = field({ id: "w", label: "WhatsApp", text: "Confirmar presença", whatsapp: { phone: "84 123 4567", message: "Olá! Confirmo a presença de {Nome}." }, fontId: "prata", maxSize: 12 });
+    const design = await sampleDesign();
+    const urls: string[] = [];
+    for (const Nome of ["Ana Machava", "Rui Tembe"]) {
+      const values = valuesFor([wa], { Nome });
+      expect(values.w).toBe("Confirmar presença");
+      const out = await generatePdf(design, [wa], fonts, values);
+      const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+      urls.push(...(await (await doc.getPage(1)).getAnnotations()).map((a) => a.url as string));
+    }
+    expect(urls).toEqual([
+      "https://wa.me/258841234567?text=Ol%C3%A1!%20Confirmo%20a%20presen%C3%A7a%20de%20Ana%20Machava.",
+      "https://wa.me/258841234567?text=Ol%C3%A1!%20Confirmo%20a%20presen%C3%A7a%20de%20Rui%20Tembe.",
+    ]);
+  });
+
+  it("without a number it is just text", async () => {
+    const { valuesFor } = await import("./guests");
+    const wa = field({ id: "w", text: "Confirmar", whatsapp: { phone: "", message: "Olá" }, fontId: "prata" });
+    const out = await generatePdf(await sampleDesign(), [wa], fonts, valuesFor([wa], { Nome: "Ana" }));
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    expect(await (await doc.getPage(1)).getAnnotations()).toEqual([]);
+  });
+});

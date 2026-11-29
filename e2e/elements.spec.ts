@@ -161,3 +161,36 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "");
   expect(errors).toEqual([]);
 });
+
+test("WhatsApp: a text that opens a chat with the hosts, the message written for each guest", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/criar");
+  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\n");
+  await goStep(page, "Convite");
+
+  await addElement(page, "WhatsApp");
+  const elements = page.getByRole("region", { name: "Elementos" });
+  await expect(page.getByLabel("Nome do campo")).toHaveValue("WhatsApp");
+  await expect(page.getByLabel("O que escrever")).toHaveCount(0);
+  await expect(elements.getByText("Falta o número de WhatsApp")).toBeVisible();
+  await expect(page.locator('[data-icon="whatsapp"]')).toHaveCount(1);
+
+  await page.getByLabel("Número de WhatsApp").fill("84 123 4567");
+  await expect(page.getByText("Abre a conversa com +258841234567.")).toBeVisible();
+  await expect(elements.getByText("WhatsApp +258841234567")).toBeVisible();
+  const message = page.getByRole("textbox", { name: "Mensagem", exact: true });
+  await expect(message).toHaveValue("Olá! Confirmo a presença de {Nome}.");
+  await message.fill("Olá! Confirmo a presença de {Nome}, mesa ");
+  await message.press("End");
+  await page.getByRole("button", { name: "{Mesa}" }).click();
+  await expect(message).toHaveValue("Olá! Confirmo a presença de {Nome}, mesa {Mesa}");
+  await expect(page.locator("[data-whatsapp-example]")).toContainText("Olá! Confirmo a presença de Ana Machava, mesa 4");
+  await expect(page.locator("[data-whatsapp-open]")).toHaveAttribute(
+    "href",
+    "https://wa.me/258841234567?text=Ol%C3%A1!%20Confirmo%20a%20presen%C3%A7a%20de%20Ana%20Machava%2C%20mesa%204",
+  );
+  await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Confirmar presença por WhatsApp");
+  expect(errors).toEqual([]);
+});

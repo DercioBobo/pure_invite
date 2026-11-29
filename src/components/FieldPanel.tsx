@@ -1,10 +1,12 @@
 "use client";
 
 import { isLink, mapUrl } from "@/lib/maps";
-import { AlignCenter, AlignLeft, AlignRight, Armchair, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ImageUp, Link as LinkIcon, MapPin, Trash2, UsersRound } from "lucide-react";
-import { fieldIcon, iconModeOf, type IconMode, type IconName, type IconPos } from "@/lib/icons";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ImageUp, MapPin, Trash2 } from "lucide-react";
+import { IconGlyph } from "./IconGlyph";
+import { fieldIcon, iconModeOf, type IconMode, type IconPos } from "@/lib/icons";
 import { useRef, useState, type ReactNode } from "react";
-import { fieldShows } from "@/lib/guests";
+import { fieldShows, ownText } from "@/lib/guests";
+import { waMessage, waNumber, waUrl } from "@/lib/whatsapp";
 import { readPlacedImage } from "@/lib/image";
 import { FONTS } from "@/lib/fonts";
 import { PT_PER_MM, type TextLayout } from "@/lib/layout";
@@ -245,7 +247,8 @@ export default function FieldPanel({
     return <ImagePanel field={field} onChange={onChange} moreToggle={moreToggle} more={more} mmInput={mmInput} deleteButton={deleteButton} visibility={visibility} />;
 
   const isVenue = field.map !== undefined;
-  const mapped = !!(columns && field.column && !field.link && !isVenue);
+  const own = ownText(field);
+  const mapped = !!(columns && field.column && !own);
   const usedSize = layout && layout.lines.length > 0 ? layout.size : null;
 
   return (
@@ -256,7 +259,7 @@ export default function FieldPanel({
             O link pessoal de cada convidado fica por trás deste texto. No PDF, tocar nele abre a página do convidado.
           </p>
         )}
-        {columns && !field.link && !isVenue && (
+        {columns && !own && (
           <label className={ui.label}>
             O que escrever
             <select
@@ -277,9 +280,9 @@ export default function FieldPanel({
         )}
         {!mapped && (
           <label className={ui.label}>
-            {columns || field.link || isVenue ? "Texto" : "Texto de exemplo"}
+            {columns || own ? "Texto" : "Texto de exemplo"}
             <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${ui.input} mt-1.5`} />
-            {!columns && !field.link && !isVenue && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
+            {!columns && !own && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
           </label>
         )}
         {isVenue && (
@@ -313,6 +316,7 @@ export default function FieldPanel({
             <p className={ui.hint}>No PDF, tocar no texto abre o mapa.</p>
           </div>
         )}
+        {field.whatsapp && <WhatsAppSettings field={field} columns={columns} rows={rows ?? null} onChange={onChange} />}
         {fieldIcon(field) && <IconModePicker field={field} onChange={onChange} />}
       </Group>
 
@@ -591,11 +595,84 @@ function Visibility({
   );
 }
 
-const ICON_COMPONENTS: Record<IconName, typeof MapPin> = { map: MapPin, link: LinkIcon, table: Armchair, people: UsersRound };
+
+/** WhatsApp: the hosts' number and the message each guest sends. */
+function WhatsAppSettings({
+  field,
+  columns,
+  rows,
+  onChange,
+}: {
+  field: Field;
+  columns: string[] | null;
+  rows: Record<string, string>[] | null;
+  onChange: (patch: Partial<Field>) => void;
+}) {
+  const w = field.whatsapp!;
+  const set = (patch: Partial<typeof w>) => onChange({ whatsapp: { ...w, ...patch } });
+  const msgRef = useRef<HTMLTextAreaElement>(null);
+  const number = waNumber(w.phone);
+  const example = rows?.[0] ?? null;
+  const insert = (col: string) => {
+    const el = msgRef.current;
+    const at = el ? el.selectionStart : w.message.length;
+    const end = el ? el.selectionEnd : at;
+    set({ message: `${w.message.slice(0, at)}{${col}}${w.message.slice(end)}` });
+  };
+  return (
+    <div className="space-y-3">
+      <label className={ui.label}>
+        Número de WhatsApp
+        <input
+          value={w.phone}
+          onChange={(e) => set({ phone: e.target.value })}
+          inputMode="tel"
+          placeholder="84 123 4567"
+          className={`${ui.input} mt-1.5 ${number ? "" : "border-wine/50"}`}
+        />
+        <span className={`${ui.hint} mt-1 block font-normal`}>
+          {number ? `Abre a conversa com +${number}.` : "O número que recebe as confirmações. Sem indicativo, conta como Moçambique (+258)."}
+        </span>
+      </label>
+      <label className={ui.label}>
+        Mensagem
+        <textarea
+          ref={msgRef}
+          value={w.message}
+          onChange={(e) => set({ message: e.target.value })}
+          rows={3}
+          className={`${ui.input} mt-1.5 resize-y leading-snug`}
+        />
+      </label>
+      {columns && columns.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Pôr na mensagem">
+          <span className="text-[12px] text-muted">Pôr na mensagem:</span>
+          {columns
+            .filter((c) => c !== LINK_COLUMN)
+            .map((c) => (
+              <button key={c} type="button" onClick={() => insert(c)} className="rounded-lg bg-linen px-2 py-0.5 text-[12px] font-medium text-ink hover:bg-wine-soft hover:text-wine">
+                {`{${c}}`}
+              </button>
+            ))}
+        </div>
+      )}
+      {number && (
+        <p className="rounded-xl bg-linen/60 px-3 py-2 text-[12.5px] leading-snug text-ink/80" data-whatsapp-example>
+          <span className="block text-[11.5px] font-semibold uppercase tracking-wide text-muted">{example ? "Exemplo, do primeiro convidado" : "Exemplo"}</span>
+          {waMessage(w.message, example) || "(sem mensagem)"}
+          <a href={waUrl(w, example)} target="_blank" rel="noopener noreferrer" className="mt-1 block font-medium text-wine underline-offset-2 hover:underline" data-whatsapp-open>
+            Abrir no WhatsApp
+          </a>
+        </p>
+      )}
+      <p className={ui.hint}>No PDF, tocar no texto abre o WhatsApp com esta mensagem. Cada convidado envia a sua.</p>
+    </div>
+  );
+}
 
 /** Só texto / Ícone e texto / Só ícone, for elements that have an icon. */
 function IconModePicker({ field, onChange }: { field: Field; onChange: (patch: Partial<Field>) => void }) {
-  const Icon = ICON_COMPONENTS[fieldIcon(field)!];
+  const name = fieldIcon(field)!;
   return (
     <div className="space-y-1.5">
       <span className={ui.label}>Ícone</span>
@@ -605,8 +682,8 @@ function IconModePicker({ field, onChange }: { field: Field; onChange: (patch: P
         onChange={(iconMode) => onChange({ iconMode })}
         options={[
           { value: "text", label: "Texto", title: "Só o texto" },
-          { value: "both", label: (<><Icon size={15} /> Texto</>), title: "O ícone e o texto" },
-          { value: "icon", label: <Icon size={16} aria-label="Só o ícone" />, title: "Só o ícone" },
+          { value: "both", label: (<><IconGlyph name={name} size={15} /> Texto</>), title: "O ícone e o texto" },
+          { value: "icon", label: <span aria-label="Só o ícone"><IconGlyph name={name} size={16} /></span>, title: "Só o ícone" },
         ]}
       />
       {iconModeOf(field) === "both" && (

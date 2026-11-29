@@ -1,5 +1,6 @@
 import type { Font } from "@pdf-lib/fontkit";
 import type { IconMode, IconName, IconPos } from "./icons";
+import type { WhatsApp } from "./whatsapp";
 
 export type Align = "left" | "center" | "right";
 export type VAlign = "top" | "middle" | "bottom";
@@ -52,6 +53,8 @@ export interface Field {
    * the same on every invite. A pasted link, or an address searched on Google Maps.
    */
   map?: string;
+  /** Text only: a "WhatsApp" element. Its own text, with a wa.me link to the hosts and a message written for each guest. */
+  whatsapp?: WhatsApp;
   /** Text only: the icon that goes with this element (Local, Link and the map have theirs already). */
   icon?: IconName;
   /** Text only: just the text (default), the icon before the text, or just the icon. */
