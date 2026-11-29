@@ -4,7 +4,7 @@ import { FileDown, FileSpreadsheet, LoaderCircle, Plus } from "lucide-react";
 import { useState } from "react";
 import { loadFont } from "@/lib/fonts";
 import type { GuestList } from "@/lib/guests";
-import { groupByTable, seatingPdf, seatingWorkbook, type SeatingLayout, type TableGroup } from "@/lib/seating";
+import { groupByTable, peopleIn, seatingPdf, seatingWorkbook, type SeatingLayout, type TableGroup } from "@/lib/seating";
 import { downloadBytes, XLSX_MIME } from "@/lib/template";
 import Modal from "./Modal";
 import { ui } from "./ui";
@@ -56,7 +56,13 @@ export function TablesView({
   return (
     <div className="mx-auto max-w-6xl px-6 py-6">
       <p className="text-sm text-muted" data-tables-summary>
-        {plural(list.rows.length - (without?.rows.length ?? 0), "convidado", "convidados")} em {plural(tables.length, "mesa", "mesas")}.
+        {(() => {
+          const seated = tables.flatMap((g) => g.rows);
+          const people = peopleIn(list, seated);
+          return people === null
+            ? `${plural(seated.length, "convidado", "convidados")} em ${plural(tables.length, "mesa", "mesas")}.`
+            : `${plural(seated.length, "convite", "convites")} (${plural(people, "pessoa", "pessoas")}) em ${plural(tables.length, "mesa", "mesas")}.`;
+        })()}
         {without && (
           <>
             {" "}
@@ -80,6 +86,7 @@ export function TablesView({
 
 function TableCard({ group, list, nameColumn, onOpen }: { group: TableGroup; list: GuestList; nameColumn: string; onOpen: () => void }) {
   const names = group.rows.map((i) => list.rows[i][nameColumn] || "Sem nome");
+  const people = peopleIn(list, group.rows);
   const none = group.key === "";
   return (
     <button
@@ -92,7 +99,9 @@ function TableCard({ group, list, nameColumn, onOpen }: { group: TableGroup; lis
     >
       <span className="flex items-baseline justify-between gap-3">
         <span className={`truncate font-display text-[22px] font-semibold [font-variant-numeric:lining-nums] ${none ? "text-muted" : "text-wine"}`}>{group.label}</span>
-        <span className="shrink-0 text-sm tabular-nums text-muted">{names.length}</span>
+        <span className="shrink-0 text-sm tabular-nums text-muted" data-table-people={people ?? undefined}>
+          {people === null ? names.length : plural(people, "pessoa", "pessoas")}
+        </span>
       </span>
       <span className="mt-2 block border-t border-hairline pt-2">
         {names.slice(0, SHOWN).map((n, k) => (

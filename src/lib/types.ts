@@ -3,7 +3,7 @@ import type { Font } from "@pdf-lib/fontkit";
 export type Align = "left" | "center" | "right";
 export type VAlign = "top" | "middle" | "bottom";
 export type Fit = "shrink" | "wrap";
-export type FieldKind = "text" | "qr";
+export type FieldKind = "text" | "qr" | "image";
 
 /**
  * A text field placed on the design.
@@ -12,7 +12,7 @@ export type FieldKind = "text" | "qr";
  */
 export interface Field {
   id: string;
-  /** "text" draws the value; "qr" draws a QR code of the guest's personal link. */
+  /** "text" draws the value; "qr" a QR code of the guest's personal link; "image" a picture (the same on every invite). */
   kind: FieldKind;
   label: string;
   /** Fixed text, or the preview text while no guest list is loaded. */
@@ -33,6 +33,8 @@ export interface Field {
   /** "Mesa " + "4" → "Mesa 4". Only added when the value is not empty. */
   prefix: string;
   suffix: string;
+  /** Used instead of suffix when the value is 1: "1 pessoa" / "2 pessoas". Empty = always suffix. */
+  suffixOne: string;
   uppercase: boolean;
   /** Extra space after each letter, in 1/1000 of the font size. */
   letterSpacing: number;
@@ -41,6 +43,16 @@ export interface Field {
   lineHeight: number;
   /** QR only: white square behind the code so it scans on dark designs. */
   qrBackground: boolean;
+  /** Image only: the picture as a data URL (PNG or JPEG), drawn to fit inside the box. */
+  image?: string;
+  /** Image only: the picture's width / height. */
+  imageRatio?: number;
+  /**
+   * Only on some invites: those whose `column` equals `value` (ignoring case and
+   * accents), or, with an empty value, those where the column has anything written.
+   * Absent = on every invite.
+   */
+  showIf?: { column: string; value: string } | null;
 }
 
 /** Defaults for options added after the first version (old saves lack them). */
@@ -50,6 +62,7 @@ export const FIELD_DEFAULTS = {
   vAlign: "middle",
   prefix: "",
   suffix: "",
+  suffixOne: "",
   uppercase: false,
   letterSpacing: 0,
   fit: "shrink",

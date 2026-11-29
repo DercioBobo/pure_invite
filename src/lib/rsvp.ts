@@ -3,7 +3,8 @@
 export type Response = "yes" | "no" | "maybe";
 
 export interface InviteView {
-  guest: { name: string };
+  /** seats: how many people this invite is for, guest included (null = the event's companion setting). */
+  guest: { name: string; seats?: number | null };
   event: {
     name: string;
     type: string;

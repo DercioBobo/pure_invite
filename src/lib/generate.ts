@@ -1,8 +1,9 @@
 import { PDFDocument, PDFFont, PDFImage, PDFPage, PDFString, rgb, setCharacterSpacing } from "pdf-lib";
 import JSZip from "jszip";
 import { fontkit } from "./fontkit";
-import { fileNames, valuesFor } from "./guests";
+import { fieldsFor, fileNames, valuesFor } from "./guests";
 import { layoutField, toPdfY } from "./layout";
+import { containIn } from "./image";
 import { LINK_COLUMN, layoutQr } from "./qr";
 import type { Design, Field, FontSet } from "./types";
 
@@ -40,6 +41,8 @@ async function newDoc() {
 interface DocCache {
   fonts: Map<string, PDFFont>;
   image?: PDFImage;
+  /** Pictures placed as fields, embedded once per document (by field id). */
+  pictures?: Map<string, PDFImage>;
 }
 
 /**
@@ -82,6 +85,18 @@ export class InviteWriter {
     }
 
     for (const field of fields) {
+      if (field.kind === "image") {
+        if (!field.image) continue;
+        cache.pictures ??= new Map();
+        let pic = cache.pictures.get(field.id);
+        if (!pic) {
+          pic = field.image.startsWith("data:image/png") ? await out.embedPng(field.image) : await out.embedJpg(field.image);
+          cache.pictures.set(field.id, pic);
+        }
+        const c = containIn(field, pic.width / pic.height);
+        page.drawImage(pic, { x: originX + c.x, y: originY + toPdfY(pageHeight, c.y) - c.h, width: c.w, height: c.h });
+        continue;
+      }
       if (field.kind === "qr") {
         const url = values[field.id];
         if (!url) continue; // no link for this guest (e.g. not saved to the account)
@@ -167,7 +182,8 @@ export async function generateBatch(
     const out = await newDoc();
     const cache: DocCache = { fonts: new Map() };
     for (let i = 0; i < rows.length; i++) {
-      await writer.addPage(out, cache, fields, valuesFor(fields, rows[i]));
+      const fs = fieldsFor(fields, rows[i]);
+      await writer.addPage(out, cache, fs, valuesFor(fs, rows[i]));
       onProgress?.(i + 1, rows.length);
     }
     return { bytes: await out.save(), fileName: `${base} - todos.pdf`, mime: "application/pdf" };
@@ -176,7 +192,8 @@ export async function generateBatch(
   const zip = new JSZip();
   const names = fileNames(options.pattern, rows);
   for (let i = 0; i < rows.length; i++) {
-    zip.file(names[i], await writer.single(fields, valuesFor(fields, rows[i])));
+    const fs = fieldsFor(fields, rows[i]);
+    zip.file(names[i], await writer.single(fs, valuesFor(fs, rows[i])));
     onProgress?.(i + 1, rows.length);
   }
   // PDFs are already compressed; storing them is much faster and barely larger.

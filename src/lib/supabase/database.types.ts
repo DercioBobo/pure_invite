@@ -155,6 +155,7 @@ export type Database = {
           event_id: string
           id: string
           phone: string | null
+          seats: number | null
           sort_order: number
           updated_at: string
         }
@@ -166,6 +167,7 @@ export type Database = {
           event_id: string
           id?: string
           phone?: string | null
+          seats?: number | null
           sort_order?: number
           updated_at?: string
         }
@@ -177,6 +179,7 @@ export type Database = {
           event_id?: string
           id?: string
           phone?: string | null
+          seats?: number | null
           sort_order?: number
           updated_at?: string
         }

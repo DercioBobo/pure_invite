@@ -56,15 +56,15 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   const { box } = await startWithSample(page);
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nMaria da Conceição Fernandes Machava Mondlane\t12\n");
 
-  // Outside the Textos step a click on the invitation does not add a text.
+  // Outside the Convite step a click on the invitation does not add a text.
   await showInvitation(page);
   await page.keyboard.press("Escape");
   await page.mouse.click(box.x + 10, box.y + 10);
   await expect(page.locator("[data-field]")).toHaveCount(1);
 
   // A second field for the table number: "MESA 12".
-  await goStep(page, "Textos");
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.83);
+  await goStep(page, "Convite");
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height * 0.83);
   await page.getByLabel("O que escrever").selectOption("Mesa");
   await openMore(page);
   await page.getByLabel("Antes do valor").fill("Mesa ");
@@ -86,8 +86,9 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   expect(wrapped ? parseFloat(wrapped) : 30).toBeGreaterThan(shrunk);
 
   // After a print check the page shows the comparison; both ways back to editing work.
-  await goStep(page, "Gerar");
+  await goStep(page, "Enviar");
   await page.getByRole("button", { name: "Verificar a impressão" }).click();
+  await expect(page.locator("[data-output]")).toBeVisible({ timeout: 15000 }); // the PDF is ready
   await expect(page.locator("[data-field]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-field]")).toHaveCount(2);
@@ -98,4 +99,18 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   await page.screenshot({ path: "test-results/step3.png" });
 
   expect(errors).toEqual([]);
+});
+
+test("the Texto button adds texts that never land on top of each other", async ({ page }) => {
+  await page.goto("/criar");
+  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  await goStep(page, "Convite");
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Texto", exact: true }).click();
+  const boxes = await page.locator("[data-field]").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  expect(boxes).toHaveLength(3);
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      expect(a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right).toBe(false);
+    }
 });

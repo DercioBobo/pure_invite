@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BatchOptions } from "@/lib/generate";
-import { fileNames, valuesFor, type GuestList } from "@/lib/guests";
+import { fieldShows, fileNames, valuesFor, type GuestList } from "@/lib/guests";
 import { LINK_COLUMN } from "@/lib/qr";
 import { layoutField } from "@/lib/layout";
 import type { Design, Field, FontSet } from "@/lib/types";
@@ -63,7 +63,7 @@ export default function GenerateDialog({
       const name = (nameColumn && row[nameColumn]) || `Convidado ${index + 1}`;
       const values = valuesFor(fields, row);
       for (const f of fields) {
-        if (f.kind === "qr" || f.column === LINK_COLUMN) continue; // links are added at generation
+        if (f.kind !== "text" || f.column === LINK_COLUMN || !fieldShows(f, row)) continue; // not on this invite // links are added at generation
         const font = fonts[f.fontId]?.font;
         if (f.column && !values[f.id]) list.push({ index, name, problem: `“${f.label}” está vazio` });
         else if (font && layoutField(font, f, values[f.id]).overflow)

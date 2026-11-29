@@ -1,7 +1,9 @@
 "use client";
 
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, ImageUp, Trash2 } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { fieldShows } from "@/lib/guests";
+import { readPlacedImage } from "@/lib/image";
 import { FONTS } from "@/lib/fonts";
 import { PT_PER_MM, type TextLayout } from "@/lib/layout";
 import { LINK_COLUMN, LINK_COLUMN_LABEL, MIN_QR_PT } from "@/lib/qr";
@@ -139,6 +141,7 @@ export default function FieldPanel({
   field,
   layout,
   columns,
+  rows,
   sample,
   onChange,
   onDelete,
@@ -147,6 +150,8 @@ export default function FieldPanel({
   layout?: TextLayout;
   /** Guest-list columns, or null when no list is loaded. */
   columns: string[] | null;
+  /** The guests (to suggest values and count the invites an element appears on). */
+  rows?: Record<string, string>[] | null;
   /** What the field currently shows (to preview fonts with real text). */
   sample: string;
   onChange: (patch: Partial<Field>) => void;
@@ -184,6 +189,8 @@ export default function FieldPanel({
     </div>
   );
 
+  const visibility = <Visibility field={field} columns={columns} rows={rows ?? null} onChange={onChange} />;
+
   if (field.kind === "qr") {
     const tooSmall = Math.min(field.w, field.h) < MIN_QR_PT;
     return (
@@ -214,6 +221,7 @@ export default function FieldPanel({
           </label>
           <p className={ui.hint}>Use cores escuras. Em designs escuros, mantenha o fundo branco.</p>
         </Group>
+        {visibility}
         {moreToggle}
         {more && (
           <div className="space-y-3 px-5 pb-5">
@@ -227,6 +235,9 @@ export default function FieldPanel({
       </div>
     );
   }
+
+  if (field.kind === "image")
+    return <ImagePanel field={field} onChange={onChange} moreToggle={moreToggle} more={more} mmInput={mmInput} deleteButton={deleteButton} visibility={visibility} />;
 
   const mapped = !!(columns && field.column);
   const usedSize = layout && layout.lines.length > 0 ? layout.size : null;
@@ -318,6 +329,7 @@ export default function FieldPanel({
         )}
       </Group>
 
+      {visibility}
       {moreToggle}
       {more && (
         <div className="space-y-4 px-5 pb-5">
@@ -333,7 +345,16 @@ export default function FieldPanel({
                   <input value={field.suffix} onChange={(e) => onChange({ suffix: e.target.value })} className={`${ui.input} mt-1.5`} />
                 </label>
               </div>
-              <p className={ui.hint}>Por exemplo «Mesa » antes de 4 dá «Mesa 4». Só aparece quando o convidado tem valor.</p>
+              {field.suffixOne !== "" && (
+                <label className={ui.label}>
+                  Depois do valor, quando é 1
+                  <input value={field.suffixOne} onChange={(e) => onChange({ suffixOne: e.target.value })} className={`${ui.input} mt-1.5`} />
+                </label>
+              )}
+              <p className={ui.hint}>
+                Por exemplo «Mesa » antes de 4 dá «Mesa 4». Só aparece quando o convidado tem valor.
+                {field.suffixOne !== "" && " Com 1, usa o texto «quando é 1»: «Válido para 1 pessoa»."}
+              </p>
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
@@ -367,5 +388,161 @@ export default function FieldPanel({
       )}
       {deleteButton}
     </div>
+  );
+}
+
+/** Settings of a picture: replace it, its width (the height follows), position. */
+function ImagePanel({
+  field,
+  onChange,
+  moreToggle,
+  more,
+  mmInput,
+  deleteButton,
+  visibility,
+}: {
+  field: Field;
+  onChange: (patch: Partial<Field>) => void;
+  visibility: ReactNode;
+  moreToggle: ReactNode;
+  more: boolean;
+  mmInput: (key: "x" | "y", label: string) => ReactNode;
+  deleteButton: ReactNode;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ratio = field.imageRatio || field.w / field.h;
+
+  async function replace(file: File) {
+    try {
+      const img = await readPlacedImage(file);
+      // Same width, new proportions.
+      onChange({ image: img.dataUrl, imageRatio: img.ratio, h: field.w / img.ratio });
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <div>
+      <Group title="Imagem">
+        <p className={ui.hint}>Arraste para mudar o sítio; o canto muda o tamanho sem a deformar.</p>
+        {field.image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={field.image} alt="" className="max-h-32 w-full rounded-xl border border-hairline bg-[repeating-conic-gradient(#f3efec_0_25%,#fff_0_50%)] bg-[length:16px_16px] object-contain p-2" />
+        )}
+        <button onClick={() => fileRef.current?.click()} className={`${ui.secondary} w-full`}>
+          <ImageUp size={16} /> Trocar imagem
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void replace(f);
+            e.target.value = "";
+          }}
+        />
+        {error && <p className="text-[13px] text-danger">{error}</p>}
+        <NumberInput
+          label="Largura"
+          suffix="mm"
+          value={toMm(field.w)}
+          min={toMm(MIN_BOX)}
+          onChange={(v) => onChange({ w: v * PT_PER_MM, h: (v * PT_PER_MM) / ratio })}
+        />
+        <p className={ui.hint}>Para imprimir nítido, use uma imagem com pelo menos 1000 px de largura. PNG com fundo transparente fica melhor.</p>
+      </Group>
+      {visibility}
+      {moreToggle}
+      {more && (
+        <div className="space-y-3 px-5 pb-5">
+          <div className="grid grid-cols-2 gap-2">
+            {mmInput("x", "X (mm)")}
+            {mmInput("y", "Y (mm)")}
+          </div>
+        </div>
+      )}
+      {deleteButton}
+    </div>
+  );
+}
+
+/**
+ * "Mostrar em": every invite (default) or only some, chosen by a column of the guest
+ * list: guests whose column has a given value, or has anything written.
+ */
+function Visibility({
+  field,
+  columns,
+  rows,
+  onChange,
+}: {
+  field: Field;
+  columns: string[] | null;
+  rows: Record<string, string>[] | null;
+  onChange: (patch: Partial<Field>) => void;
+}) {
+  const cond = field.showIf?.column ? field.showIf : null;
+  const cols = (columns ?? []).filter((c) => c !== LINK_COLUMN);
+  const values = cond && rows ? [...new Set(rows.map((r) => (r[cond.column] ?? "").trim()).filter(Boolean))].slice(0, 200) : [];
+  const count = cond && rows ? rows.filter((r) => fieldShows(field, r)).length : null;
+  const listId = `showif-${field.id}`;
+
+  return (
+    <Group title="Mostrar em">
+      <Segmented<"all" | "some">
+        label="Mostrar em"
+        value={cond ? "some" : "all"}
+        onChange={(v) => onChange({ showIf: v === "all" ? null : { column: field.showIf?.column || cols[0] || "", value: field.showIf?.value ?? "" } })}
+        options={[
+          { value: "all", label: "Todos os convites" },
+          { value: "some", label: "Só em alguns" },
+        ]}
+      />
+      {cond && cols.length === 0 && <p className={ui.hint}>Junte primeiro a lista de convidados: escolhe-se pelos valores de uma coluna.</p>}
+      {cond && cols.length > 0 && (
+        <>
+          <label className={ui.label}>
+            Quando a coluna
+            <select
+              value={cond.column}
+              onChange={(e) => onChange({ showIf: { column: e.target.value, value: "" } })}
+              className={`${ui.input} mt-1.5`}
+            >
+              {!cols.includes(cond.column) && <option value={cond.column}>{cond.column || "Escolha"}</option>}
+              {cols.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={ui.label}>
+            tem o valor
+            <input
+              list={listId}
+              value={cond.value}
+              onChange={(e) => onChange({ showIf: { column: cond.column, value: e.target.value } })}
+              placeholder="Qualquer valor"
+              autoComplete="off"
+              className={`${ui.input} mt-1.5`}
+            />
+            <datalist id={listId}>
+              {values.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </label>
+          <p className={ui.hint} data-showif-count={count ?? undefined}>
+            {count !== null && rows ? `Aparece em ${count} de ${rows.length} ${rows.length === 1 ? "convite" : "convites"}. ` : ""}
+            Vazio = em quem tiver alguma coisa escrita nessa coluna. Para escolher um a um, crie uma coluna (por exemplo «VIP») e marque com x.
+          </p>
+        </>
+      )}
+    </Group>
   );
 }

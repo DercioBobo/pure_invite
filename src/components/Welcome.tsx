@@ -55,9 +55,9 @@ export default function Welcome({
 
       <ol className="mt-14 grid w-full gap-6 text-left sm:grid-cols-3">
         {[
-          ["Coloque os textos", "Clique no convite onde vai o nome, a mesa ou um QR code."],
-          ["Junte os convidados", "Importe o Excel ou cole a lista. Cada linha é um convite."],
-          ["Gere os convites", "Um PDF por pessoa, prontos para o WhatsApp ou para imprimir."],
+          ["Prepare o convite", "O seu design, e onde vai o nome, a mesa ou um QR code."],
+          ["Junte os convidados", "Escreva, cole a lista ou importe o Excel. Cada linha é um convite."],
+          ["Envie", "Um PDF por pessoa, e um link para cada um dizer se vem."],
         ].map(([title, text], i) => (
           <li key={title} className="flex gap-3">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-wine text-[13px] font-semibold text-white">

@@ -47,12 +47,13 @@ export interface TextLayout {
 
 /** What a field actually prints for a value: prefix/suffix only around a non-empty value, then case. */
 export function displayText(
-  field: Pick<Field, "prefix" | "suffix" | "uppercase">,
+  field: Pick<Field, "prefix" | "suffix" | "uppercase"> & { suffixOne?: string },
   raw: string,
 ): string {
   const value = raw.replace(/\s+/g, " ").trim();
   if (!value) return "";
-  const text = `${field.prefix ?? ""}${value}${field.suffix ?? ""}`.replace(/\s+/g, " ").trim();
+  const suffix = value === "1" && field.suffixOne ? field.suffixOne : (field.suffix ?? "");
+  const text = `${field.prefix ?? ""}${value}${suffix}`.replace(/\s+/g, " ").trim();
   return field.uppercase ? text.toLocaleUpperCase("pt-PT") : text;
 }
 

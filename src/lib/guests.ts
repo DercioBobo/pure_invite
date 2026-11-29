@@ -153,7 +153,22 @@ const SYNONYMS = [
   ["telefone", "telemovel", "celular", "phone", "whatsapp", "contacto", "contato"],
   ["mensagem", "message", "nota", "dedicatoria"],
   ["titulo", "title", "tratamento"],
+  ["pessoas", "npessoas", "numeropessoas", "numerodepessoas", "lugares", "nlugares", "people", "seats", "validopara"],
 ];
+
+/** The column with how many people each invite is for ("Pessoas", "Nº de pessoas", "Lugares"…), if any. */
+export function seatsColumn(columns: string[]): string | null {
+  const group = SYNONYMS.find((g) => g[0] === "pessoas")!;
+  return columns.find((c) => group.includes(normalize(c))) ?? columns.find((c) => /pessoas|lugares/.test(normalize(c))) ?? null;
+}
+
+/** "2", "2 pessoas", "Válido para 3" → the number of people (1–21); anything else → null. */
+export function parseSeats(value: string | undefined): number | null {
+  const m = /\d+/.exec(value ?? "");
+  if (!m) return null;
+  const n = Number(m[0]);
+  return n >= 1 && n <= 21 ? n : null;
+}
 
 /** Suggests the guest-list column that best matches a field's name. */
 export function suggestColumn(fieldLabel: string, columns: string[]): string | null {
@@ -169,9 +184,22 @@ export function suggestColumn(fieldLabel: string, columns: string[]): string | n
   return columns.find((c) => normalize(c).includes(label) || (normalize(c) && label.includes(normalize(c)))) ?? null;
 }
 
+/** Whether an element appears on this guest's invite (see Field.showIf). Always true without a guest. */
+export function fieldShows(field: Field, row: Record<string, string> | null): boolean {
+  const c = field.showIf;
+  if (!c || !c.column || !row) return true;
+  const v = (row[c.column] ?? "").trim();
+  if (!c.value.trim()) return v !== "";
+  return normalize(v) === normalize(c.value);
+}
+
+/** The elements drawn on one guest's invite. */
+export const fieldsFor = (fields: Field[], row: Record<string, string> | null) => fields.filter((f) => fieldShows(f, row));
+
 /** The text a field shows for one guest: their cell if mapped, otherwise the field's own text. */
 export function fieldValue(field: Field, row: Record<string, string> | null): string {
   if (field.kind === "qr") return row?.[LINK_COLUMN] ?? "";
+  if (field.kind === "image") return "";
   if (field.column && row) return row[field.column] ?? "";
   return field.text;
 }

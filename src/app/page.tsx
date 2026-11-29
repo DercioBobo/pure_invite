@@ -15,12 +15,12 @@ const STEPS = [
   {
     icon: <FileText size={22} />,
     title: "O seu design",
-    text: "Use o convite que já tem, em PDF ou imagem. Clique onde vai o nome, a mesa ou o QR code.",
+    text: "Use o convite que já tem, em PDF ou imagem, feito por si ou pela sua gráfica.",
   },
   {
     icon: <FileSpreadsheet size={22} />,
     title: "A sua lista",
-    text: "Importe o Excel ou cole a lista. Temos um modelo pronto a preencher. Cada linha é um convite.",
+    text: "Escreva, cole ou importe o Excel, com a mesa de cada um. Depois põe o nome no convite e vê como fica com os nomes reais.",
   },
   {
     icon: <Send size={22} />,

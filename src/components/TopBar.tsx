@@ -6,13 +6,12 @@ import { useRouter } from "next/navigation";
 import { Menu, MenuItem, ui } from "./ui";
 import type { SyncStatus } from "./useAccountSync";
 
-export type Step = "design" | "fields" | "guests" | "generate";
+export type Step = "design" | "guests" | "generate";
 
 export const STEPS: { id: Step; label: string }[] = [
-  { id: "design", label: "Design" },
-  { id: "fields", label: "Textos" },
+  { id: "design", label: "Convite" },
   { id: "guests", label: "Convidados" },
-  { id: "generate", label: "Gerar" },
+  { id: "generate", label: "Enviar" },
 ];
 
 const time = (at: number) => new Date(at).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });

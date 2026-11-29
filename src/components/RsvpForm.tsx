@@ -150,7 +150,9 @@ export default function RsvpForm({ token, invite }: { token: string; invite: Inv
             >
               <Plus size={18} />
             </button>
-            <span className="text-sm text-muted">no máximo {max}</span>
+            <span className="text-sm text-muted" data-companions-max={max}>
+              {invite.guest.seats ? `convite para ${invite.guest.seats} pessoas` : `no máximo ${max}`}
+            </span>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 // Browser-side sync between the editor and the host's account (Supabase).
 // Every call runs as the signed-in host, so row-level security limits it to their own events.
-import { withIds, type GuestList } from "./guests";
+import { parseSeats, seatsColumn, withIds, type GuestList } from "./guests";
 import { createClient } from "./supabase/client";
 import type { Json } from "./supabase/database.types";
 import { withFieldDefaults, type Design, type Field } from "./types";
@@ -122,12 +122,15 @@ export async function saveDesign(eventId: string, design: Design, fields: Field[
 /** Makes the account's guest list match the editor's: upsert by stable id, delete removed rows. */
 export async function syncGuests(eventId: string, guests: GuestList, nameOf: (row: Record<string, string>, i: number) => string) {
   const supabase = db();
+  // "Pessoas" column → how many people the invite is for (limits companions on the RSVP page).
+  const seatsCol = seatsColumn(guests.columns);
   const rows = guests.rows.map((row, i) => ({
     id: guests.ids[i],
     event_id: eventId,
     data: row as unknown as Json,
     display_name: nameOf(row, i).slice(0, 300),
     sort_order: i,
+    seats: seatsCol ? parseSeats(row[seatsCol]) : null,
   }));
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await supabase.from("guests").upsert(rows.slice(i, i + 500), { onConflict: "id" });

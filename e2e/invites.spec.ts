@@ -18,7 +18,7 @@ test("sample design → field → pasted guests → ZIP and combined PDF", async
 
   // Preview the longest name and check the print of it.
   await page.getByRole("button", { name: "mais longo" }).click();
-  await goStep(page, "Gerar");
+  await goStep(page, "Enviar");
   await page.getByRole("button", { name: "Verificar a impressão" }).click();
   await expect(page.getByRole("button", { name: "Voltar a editar" })).toBeVisible();
   await page.waitForTimeout(1500); // let the comparison layer render

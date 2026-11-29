@@ -86,3 +86,37 @@ describe("table plan exports", () => {
     expect(Math.round(doc.getPage(0).getWidth())).toBe(420);
   });
 });
+
+describe("people per invite", () => {
+  it("reads the Pessoas column and counts people per table", async () => {
+    const { parseSeats, seatsColumn } = await import("./guests");
+    const { peopleIn } = await import("./seating");
+    expect(seatsColumn(["Nome", "Mesa", "Nº de pessoas"])).toBe("Nº de pessoas");
+    expect(seatsColumn(["Nome", "Lugares"])).toBe("Lugares");
+    expect(seatsColumn(["Nome", "Mesa"])).toBeNull();
+    expect(parseSeats("2")).toBe(2);
+    expect(parseSeats("3 pessoas")).toBe(3);
+    expect(parseSeats("")).toBeNull();
+    expect(parseSeats("0")).toBeNull();
+    expect(parseSeats("99")).toBeNull();
+
+    const withPeople: GuestList = {
+      columns: ["Nome", "Mesa", "Pessoas"],
+      rows: [
+        { Nome: "Ana", Mesa: "4", Pessoas: "2" },
+        { Nome: "Família Sitoe", Mesa: "4", Pessoas: "5" },
+        { Nome: "João", Mesa: "7", Pessoas: "" }, // no number counts as 1
+      ],
+      ids: ["a", "b", "c"],
+    };
+    expect(peopleIn(withPeople, [0, 1])).toBe(7);
+    expect(peopleIn(withPeople, [2])).toBe(1);
+    expect(peopleIn(list, [0, 1])).toBeNull(); // no Pessoas column
+
+    const wb = XLSX.read(seatingWorkbook(withPeople, "Nome", "Mesa"), { type: "array" });
+    const summary = XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets["Resumo das mesas"], { header: 1 });
+    expect(summary[0]).toEqual(["Mesa", "Convites", "Pessoas", "Nomes"]);
+    expect(summary[1]).toEqual(["Mesa 4", 2, 7, "Ana, Família Sitoe"]);
+    expect(summary[summary.length - 1]).toEqual(["Total", 3, 8, ""]);
+  });
+});

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 /** Opens one of the four steps from the top bar. */
-export async function goStep(page: Page, label: "Design" | "Textos" | "Convidados" | "Gerar") {
+export async function goStep(page: Page, label: "Convite" | "Convidados" | "Enviar") {
   await page.getByRole("navigation", { name: "Passos" }).getByRole("button", { name: label, exact: true }).click();
 }
 
@@ -15,11 +15,18 @@ export async function openMore(page: Page) {
 export async function startWithSample(page: Page, at = { x: 0.5, y: 0.41 }) {
   await page.goto("/criar");
   await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  // A new design opens on the guest list; this test places a text first.
+  await expect(page.locator("[data-guest-table]")).toBeVisible();
+  await goStep(page, "Convite");
   const sheet = page.locator("[data-page]");
   await expect(sheet).toBeVisible();
   const box = (await sheet.boundingBox())!;
+  // A single click never adds a text (it could be a mistake); a double-click puts one exactly there.
   await page.mouse.click(box.x + box.width * at.x, box.y + box.height * at.y);
+  await expect(page.locator("[data-field]")).toHaveCount(0);
+  await page.mouse.dblclick(box.x + box.width * at.x, box.y + box.height * at.y);
   await expect(page.getByLabel("Nome do campo")).toHaveValue("Nome");
+  await expect(page.locator("[data-field]")).toHaveCount(1);
   return { sheet, box };
 }
 

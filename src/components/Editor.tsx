@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { designFromPdfBytes, loadDesign, renderDesign, renderPdf } from "@/lib/design";
 import { DEFAULT_FONT_ID, FONTS, loadFont } from "@/lib/fonts";
 import { generatePdf, makeSamplePdf } from "@/lib/generate";
+import { readPlacedImage } from "@/lib/image";
+import { TABLE_COLUMN, tableColumn } from "@/lib/seating";
 import {
+  fieldShows,
+  fieldsFor,
   fieldValue,
   parseFile,
+  seatsColumn,
   suggestColumn,
   withIds,
   type GuestList,
@@ -47,14 +52,16 @@ import {
   MousePointerClick,
   QrCode,
   ScanEye,
-  Sparkles,
+  Send,
+  Image as ImageIcon,
+  UsersRound,
   Type,
   Upload,
   UploadCloud,
   X,
 } from "lucide-react";
 import TopBar, { STEPS, Wordmark, type Step } from "./TopBar";
-import { Segmented, ui } from "./ui";
+import { GroupTitle, Segmented, ui } from "./ui";
 import Welcome from "./Welcome";
 import { downloadBytes, guestTemplateWorkbook, XLSX_MIME } from "@/lib/template";
 import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
@@ -135,6 +142,7 @@ export default function Editor() {
   const outRef = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const guestFileRef = useRef<HTMLInputElement>(null);
+  const imageFileRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const nextId = useRef(1);
   const savedDesignRef = useRef<Design | null>(null);
@@ -164,7 +172,10 @@ export default function Editor() {
     output !== null && (output.fields !== fields || output.design !== design || output.row !== previewRow);
   const mappedColumns = fields.flatMap((f) => (f.column ? [f.column] : []));
   // The field used to name guests in the switcher: the selected one if mapped, else the first mapped.
-  const isNameSource = (f: Field | null) => !!f && f.kind === "text" && !!f.column && f.column !== LINK_COLUMN;
+  // Texts showing the table or the number of people are never "the name".
+  const notNameColumns = new Set(guests ? [tableColumn(guests.columns), seatsColumn(guests.columns)].filter((c): c is string => !!c) : []);
+  const isNameSource = (f: Field | null) =>
+    !!f && f.kind === "text" && !!f.column && f.column !== LINK_COLUMN && !notNameColumns.has(f.column);
   const nameField = (isNameSource(selected) ? selected : null) ?? fields.find(isNameSource) ?? null;
   const guestName = (row: Row, i: number) =>
     (nameField ? fieldValue(nameField, row) : Object.values(row).find(Boolean)) || `Convidado ${i + 1}`;
@@ -203,7 +214,7 @@ export default function Editor() {
     setCompare("off");
     setLinkTokens({});
     setGuestView("list");
-    setStep(!savedDesign ? "design" : g ? "guests" : "fields");
+    setStep(!savedDesign ? "design" : g || !fs.length ? "guests" : "design");
     setSaveState(project ? { kind: "saved", at: project.savedAt } : { kind: "idle" });
     return { fields: fs, guests: g };
   }, []);
@@ -470,9 +481,21 @@ export default function Editor() {
     });
   }
 
+  /** The "Texto" button: a new text in the middle, or the first free spot below it (never on top of another). */
   const addTextField = () => {
     if (!design) return;
-    addField(design.widthPt / 2, design.heightPt * 0.45);
+    const w = Math.min(240, design.widthPt * 0.7);
+    const h = 44;
+    const cx = design.widthPt / 2;
+    const overlaps = (cy: number) =>
+      fields.some((f) => cx - w / 2 < f.x + f.w && cx + w / 2 > f.x && cy - h / 2 < f.y + f.h && cy + h / 2 > f.y);
+    const start = design.heightPt * 0.45;
+    let cy = start;
+    for (let i = 0; overlaps(cy) && i < 40; i++) {
+      cy += h / 2;
+      if (cy > design.heightPt - h / 2) cy = h / 2 + (i % 4) * 6;
+    }
+    addField(cx, overlaps(cy) ? start : cy);
     setCompare("off");
   };
 
@@ -503,6 +526,77 @@ export default function Editor() {
 
   const updateField = (id: string, patch: Partial<Field>) =>
     setFields((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+
+  /** "Válido para 2 pessoas": a text from the Pessoas column (added to the list if missing). */
+  const addPeopleField = () => {
+    if (!design) return;
+    let column = guests ? seatsColumn(guests.columns) : null;
+    if (!column) {
+      column = "Pessoas";
+      const base: GuestList = guests ?? { columns: ["Nome", TABLE_COLUMN], rows: [], ids: [] };
+      setGuests({ ...base, columns: [...base.columns, column], rows: base.rows.map((r) => ({ ...r, [column!]: "" })) });
+    }
+    const w = Math.min(220, design.widthPt * 0.6);
+    const h = 24;
+    const n = nextId.current++;
+    const field = withFieldDefaults({
+      id: `f${n}`,
+      label: "Pessoas",
+      text: "2",
+      column,
+      prefix: "Válido para ",
+      suffix: " pessoas",
+      suffixOne: " pessoa",
+      x: (design.widthPt - w) / 2,
+      y: Math.min(design.heightPt - h - 24, design.heightPt * 0.62),
+      w,
+      h,
+      fontId: "prata",
+      maxSize: 13,
+      minSize: 8,
+      color: "#3b2f2f",
+      align: "center",
+    });
+    markStep();
+    setFields((fs) => [...fs, field]);
+    setSelectedId(field.id);
+    setCompare("off");
+    setNotice({ kind: "info", text: "Escreva quantas pessoas vale cada convite na coluna «" + column + "» da lista. Sem número, o texto não aparece." });
+  };
+
+  /** A picture (logo, monogram, photo), the same on every invite. */
+  async function addImageField(file: File) {
+    if (!design) return;
+    try {
+      const img = await readPlacedImage(file);
+      const w = Math.min(design.widthPt * 0.3, design.heightPt * 0.3 * img.ratio);
+      const h = w / img.ratio;
+      const n = nextId.current++;
+      const field = withFieldDefaults({
+        id: `f${n}`,
+        kind: "image",
+        label: "Imagem",
+        text: "",
+        image: img.dataUrl,
+        imageRatio: img.ratio,
+        x: (design.widthPt - w) / 2,
+        y: Math.max(12, design.heightPt * 0.12),
+        w,
+        h,
+        fontId: DEFAULT_FONT_ID,
+        maxSize: 12,
+        minSize: 6,
+        color: "#000000",
+        align: "center",
+      });
+      markStep();
+      setFields((fs) => [...fs, field]);
+      setSelectedId(field.id);
+      setCompare("off");
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+    }
+  }
 
   const removeField = (id: string) => {
     markStep();
@@ -686,7 +780,9 @@ export default function Editor() {
       const column = f.column && (columns.includes(f.column) || f.column === LINK_COLUMN) ? f.column : suggestColumn(f.label, columns);
       return column === f.column ? f : { ...f, column };
     });
-    if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN)) return next;
+    // Texts for the table or the number of people don't show the name: they don't count here.
+    const extra = new Set([tableColumn(columns), seatsColumn(columns)].filter((c): c is string => !!c && c !== col));
+    if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN && !extra.has(f.column))) return next;
     const firstText = next.find((f) => f.kind === "text" && !f.column);
     if (firstText) return next.map((f) => (f.id === firstText.id ? { ...f, column: col } : f));
     if (!design) return next;
@@ -714,13 +810,17 @@ export default function Editor() {
   }
 
   /** The column that holds each guest's name. */
-  const listNameColumn = guests ? (nameField?.column ?? suggestColumn("Nome", guests.columns) ?? guests.columns[0]) : "Nome";
+  const listNameColumn = guests
+    ? (fields.find(isNameSource)?.column ?? suggestColumn("Nome", guests.columns) ?? guests.columns.find((c) => !notNameColumns.has(c)) ?? guests.columns[0])
+    : "Nome";
 
   /** A new guest list from the table or an import; makes sure the name shows on the invitation. */
   function changeGuests(list: GuestList | null) {
     const columnsChanged = !guests || !list || list.columns.join("\u0000") !== guests.columns.join("\u0000");
+    // Also when the first guest arrives (the columns may already exist, e.g. after adding "Pessoas").
+    const firstGuest = !!list && list.rows.length > 0 && (guests?.rows.length ?? 0) === 0;
     setGuests(list);
-    if (list && columnsChanged) {
+    if (list && (columnsChanged || firstGuest)) {
       const mapped = withNameMapping(fields, list.columns, list.columns.includes(listNameColumn) ? listNameColumn : undefined);
       if (mapped.length !== fields.length || mapped.some((f, i) => f !== fields[i])) {
         markStep();
@@ -739,9 +839,15 @@ export default function Editor() {
         return { ...rest, [to]: value ?? "" };
       }),
     });
-    if (fields.some((f) => f.column === from)) {
+    if (fields.some((f) => f.column === from || f.showIf?.column === from)) {
       markStep();
-      setFields((fs) => fs.map((f) => (f.column === from ? { ...f, column: to } : f)));
+      setFields((fs) =>
+        fs.map((f) => ({
+          ...f,
+          column: f.column === from ? to : f.column,
+          showIf: f.showIf?.column === from ? { ...f.showIf, column: to } : f.showIf,
+        })),
+      );
     }
   }
 
@@ -756,9 +862,12 @@ export default function Editor() {
         return rest;
       }),
     });
-    if (fields.some((f) => f.column === column)) {
+    if (fields.some((f) => f.column === column || f.showIf?.column === column)) {
       markStep();
-      setFields((fs) => fs.map((f) => (f.column === column ? { ...f, column: null } : f)));
+      // A text loses its column; an element shown "only on some" by that column goes back to every invite.
+      setFields((fs) =>
+        fs.map((f) => ({ ...f, column: f.column === column ? null : f.column, showIf: f.showIf?.column === column ? null : f.showIf })),
+      );
     }
   }
 
@@ -802,7 +911,7 @@ export default function Editor() {
     try {
       const d = await loadDesign(file);
       setDesign(d);
-      setStep("fields");
+      setStep("guests");
       setOutput(null);
       setCompare("off");
       if (d.pageCount > 1) setNotice({ kind: "info", text: `O PDF tem ${d.pageCount} páginas; está a usar a primeira.` });
@@ -816,7 +925,7 @@ export default function Editor() {
     try {
       const bytes = await makeSamplePdf(fonts);
       setDesign(await designFromPdfBytes(bytes, "exemplo.pdf"));
-      setStep("fields");
+      setStep("guests");
       setOutput(null);
       setCompare("off");
     } catch (e) {
@@ -829,7 +938,7 @@ export default function Editor() {
     setBusy(true);
     setNotice(null);
     try {
-      const bytes = await generatePdf(design, fields, fonts, previewValues());
+      const bytes = await generatePdf(design, fieldsFor(fields, previewRow), fonts, previewValues());
       const url = URL.createObjectURL(new Blob([bytes.slice()], { type: "application/pdf" }));
       setOutput({ url, bytes, fields, design, row: previewRow });
       setCompare("difference");
@@ -849,8 +958,12 @@ export default function Editor() {
   const onPageDown = (e: ReactPointerEvent) => {
     if (e.target !== e.currentTarget) return;
     if (compare !== "off") return setCompare("off"); // a click on the page returns to editing
-    if (selectedId) return setSelectedId(null);
-    if (step !== "fields") return; // only the Textos step adds a text where you click
+    if (selectedId) setSelectedId(null); // a single click only selects or deselects: nothing is added by mistake
+  };
+
+  /** Double-click on an empty spot (Textos step): a text exactly there. */
+  const onPageDoubleClick = (e: ReactMouseEvent) => {
+    if (e.target !== e.currentTarget || step !== "design" || compare !== "off") return;
     const p = pagePoint(e);
     addField(p.x, p.y);
   };
@@ -884,6 +997,16 @@ export default function Editor() {
     } else {
       let w = clamp(d.orig.w + dx, MIN_BOX, page.w - d.orig.x);
       let h = clamp(d.orig.h + dy, MIN_BOX, page.h - d.orig.y);
+      const pic = fields.find((f) => f.id === d.id);
+      if (pic?.kind === "image" && pic.imageRatio && !e.shiftKey) {
+        // A picture keeps its proportions (Shift to stretch the box freely).
+        const r = pic.imageRatio;
+        w = Math.min(w, (page.h - d.orig.y) * r);
+        h = w / r;
+        setGuides(null);
+        updateField(d.id, { w, h });
+        return;
+      }
       if (!e.altKey) {
         const s = snapResize({ x: d.orig.x, y: d.orig.y, w, h }, others, page, threshold);
         w = clamp(s.w, MIN_BOX, page.w - d.orig.x);
@@ -903,8 +1026,7 @@ export default function Editor() {
 
   const showBoxes = compare === "off";
   const stepDone: Record<Step, boolean> = {
-    design: !!design,
-    fields: fields.length > 0,
+    design: !!design && fields.length > 0,
     guests: guestCount > 0,
     generate: false,
   };
@@ -913,10 +1035,9 @@ export default function Editor() {
   const selectedSample = selected ? (selected.kind === "qr" ? "" : fieldValue(selected, viewRow)) : "";
 
   const panelTitle: Record<Step, [string, string]> = {
-    design: ["O seu design", "O convite onde vamos escrever os nomes."],
-    fields: ["Textos no convite", "Clique no convite para pôr um texto onde quiser."],
+    design: ["O seu convite", "O design e o que se escreve nele: o nome, a mesa, um QR code…"],
     guests: ["Convidados", "Cada linha da lista é um convite."],
-    generate: ["Gerar convites", "Verifique e crie um PDF para cada convidado."],
+    generate: ["Enviar", "Um PDF para cada convidado, e o link pessoal para responder."],
   };
 
   return (
@@ -987,6 +1108,18 @@ export default function Editor() {
         }}
       />
       <input
+        ref={imageFileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        data-image-file
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void addImageField(f);
+          e.target.value = "";
+        }}
+      />
+      <input
         ref={guestFileRef}
         type="file"
         accept=".csv,.txt,.tsv,.xlsx,.xls,.ods"
@@ -1010,36 +1143,34 @@ export default function Editor() {
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
               {step === "design" && (
                 <>
-                  <div className="flex items-center gap-3 rounded-2xl border border-hairline bg-white p-3">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-wine-soft text-wine">
-                      <FileText size={20} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium" title={design.name}>
-                        {design.name}
+                  <section className="space-y-2" aria-label="Design">
+                    <GroupTitle>Design</GroupTitle>
+                    <div className="flex items-center gap-3 rounded-2xl border border-hairline bg-white p-2.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-wine-soft text-wine">
+                        <FileText size={18} />
                       </span>
-                      <span className="block text-xs text-muted">
-                        {toMm(design.widthPt)} × {toMm(design.heightPt)} mm
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium" title={design.name}>
+                          {design.name}
+                        </span>
+                        <span className="block text-xs text-muted">
+                          {toMm(design.widthPt)} × {toMm(design.heightPt)} mm{design.kind !== "pdf" ? ", imagem" : ""}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                  <button onClick={() => fileRef.current?.click()} className={`${ui.secondary} w-full`}>
-                    <Upload size={16} /> Trocar design
-                  </button>
-                  <button onClick={loadSample} disabled={!fontsReady} className={`${ui.ghost} w-full`}>
-                    <Sparkles size={16} /> Usar convite de exemplo
-                  </button>
-                  <div className="rounded-2xl bg-linen/60 p-4 text-[13px] leading-relaxed text-ink/80">
-                    <p className="font-semibold text-ink">Para imprimir bem</p>
-                    <p className="mt-1">
-                      Sempre que possível, use o convite em PDF: o texto e as imagens ficam nítidos em qualquer tamanho.
-                    </p>
-                  </div>
-                </>
-              )}
+                      <button onClick={() => fileRef.current?.click()} className={`${ui.ghost} shrink-0 px-2.5`} title="Escolher outro ficheiro">
+                        <Upload size={15} /> Trocar
+                      </button>
+                    </div>
+                    {design.kind !== "pdf" && (
+                      <p className={ui.hint}>Para imprimir mais nítido, use o convite em PDF.</p>
+                    )}
+                    <button onClick={loadSample} disabled={!fontsReady} className="text-[13px] text-muted underline-offset-2 hover:text-ink hover:underline">
+                      Usar o convite de exemplo
+                    </button>
+                  </section>
 
-              {step === "fields" && (
-                <>
+                  <section className="space-y-3 border-t border-hairline pt-4" aria-label="Elementos">
+                  <GroupTitle>Elementos</GroupTitle>
                   <div className="grid grid-cols-2 gap-2">
                     <button onClick={addTextField} className={ui.secondary}>
                       <Type size={16} /> Texto
@@ -1047,18 +1178,35 @@ export default function Editor() {
                     <button onClick={addQrField} className={ui.secondary} title="Um QR code que abre a página pessoal de cada convidado">
                       <QrCode size={16} /> QR code
                     </button>
+                    <button onClick={addPeopleField} className={ui.secondary} title="«Válido para 2 pessoas», com o número de cada convidado">
+                      <UsersRound size={16} /> Pessoas
+                    </button>
+                    <button onClick={() => imageFileRef.current?.click()} className={ui.secondary} title="Um logótipo, monograma ou fotografia, igual em todos os convites">
+                      <ImageIcon size={16} /> Imagem
+                    </button>
                   </div>
                   {fields.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-ink/15 p-5 text-center">
                       <MousePointerClick size={22} className="mx-auto text-wine" />
-                      <p className="mt-2 text-sm font-medium">Clique no convite</p>
-                      <p className={`${ui.hint} mt-1`}>onde quer o nome do convidado. Depois pode arrastar e ajustar.</p>
+                      <p className="mt-2 text-sm font-medium">Clique em «Texto» para pôr o nome</p>
+                      <p className={`${ui.hint} mt-1`}>Depois arraste-o para o sítio certo. Duplo clique no convite também põe um texto onde clicar.</p>
                     </div>
                   ) : (
                     <ul className="space-y-1.5">
                       {fields.map((f) => {
-                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : layouts[f.id]?.overflow;
-                        const source = f.kind === "qr" || f.column === LINK_COLUMN ? "Link pessoal" : f.column ? `Coluna «${f.column}»` : "Texto fixo";
+                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : f.kind === "text" && layouts[f.id]?.overflow;
+                        const rule = f.showIf?.column ? (f.showIf.value ? `«${f.showIf.column}» = ${f.showIf.value}` : `com «${f.showIf.column}»`) : "";
+                        const only = rule ? `, só ${rule}` : "";
+                        const source =
+                          (f.kind === "image"
+                            ? rule
+                              ? `Só ${rule}`
+                              : "Igual em todos"
+                            : f.kind === "qr" || f.column === LINK_COLUMN
+                              ? "Link pessoal"
+                              : f.column
+                                ? `Coluna «${f.column}»`
+                                : "Texto fixo") + (f.kind === "image" ? "" : only);
                         return (
                           <li key={f.id}>
                             <button
@@ -1071,7 +1219,7 @@ export default function Editor() {
                               }`}
                             >
                               <span className={f.id === selectedId ? "text-wine" : "text-muted"}>
-                                {f.kind === "qr" ? <QrCode size={18} /> : <Type size={18} />}
+                                <FieldIcon kind={f.kind} />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{f.label}</span>
@@ -1085,6 +1233,7 @@ export default function Editor() {
                       })}
                     </ul>
                   )}
+                  </section>
                 </>
               )}
 
@@ -1128,8 +1277,7 @@ export default function Editor() {
                 <>
                   <ul className="space-y-2.5 text-sm">
                     {[
-                      [!!design, "Design", design.name],
-                      [fields.length > 0, "Textos", fields.length ? `${fields.length} no convite` : "Ainda nenhum"],
+                      [fields.length > 0, "Convite", fields.length ? `${design.name}, ${fields.length} ${fields.length === 1 ? "elemento" : "elementos"}` : "Ainda sem elementos"],
                       [guestCount > 0, "Convidados", guestCount ? `${guestCount} na lista` : "Lista vazia"],
                     ].map(([ok, label, detail]) => (
                       <li key={label as string} className="flex items-start gap-3">
@@ -1146,51 +1294,64 @@ export default function Editor() {
                     ))}
                   </ul>
 
-                  {needsLinks && !(account.userId && eventId) && (
-                    <div className="rounded-2xl bg-wine-soft p-4 text-[13px] text-wine">
-                      <p className="font-semibold">O QR code precisa da sua conta</p>
-                      <p className="mt-1 leading-relaxed">É na conta que cada convidado recebe o seu link e onde vão chegar as respostas.</p>
-                      {account.userId ? (
-                        <button onClick={saveToAccount} className={`${ui.primary} mt-3 w-full`}>
-                          <UploadCloud size={16} /> Guardar na conta
-                        </button>
-                      ) : (
-                        <a href="/entrar" className={`${ui.primary} mt-3 w-full`}>
-                          Entrar
-                        </a>
-                      )}
-                    </div>
-                  )}
-
-                  {account.userId && eventId && (
+                  <div className="space-y-2 border-t border-hairline pt-4">
+                    <p className="text-[13px] font-semibold text-ink">Os PDFs</p>
                     <button
-                      onClick={() => setDialog("event")}
-                      className="flex w-full items-center gap-3 rounded-2xl border border-hairline bg-white p-3 text-left hover:border-ink/20"
+                      onClick={() => setDialog("generate")}
+                      disabled={!fontsReady || guestCount === 0 || fields.length === 0}
+                      className={`${ui.primary} w-full py-3 text-base`}
                     >
-                      <CalendarHeart size={20} className="shrink-0 text-wine" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{eventName}</span>
-                        <span className="block text-xs text-muted">Data, local e opções de resposta</span>
-                      </span>
-                      <ChevronRight size={16} className="text-muted" />
+                      <FileDown size={18} /> Gerar convites{guestCount ? ` (${guestCount})` : ""}
                     </button>
-                  )}
-                  {account.userId && eventId && (
-                    <a href={`/evento/${eventId}`} className={`${ui.secondary} w-full`}>
-                      <ListChecks size={16} /> Ver respostas
-                    </a>
-                  )}
+                    <button onClick={generate} disabled={!fontsReady || busy} className={`${ui.ghost} w-full`} title="Cria o PDF do convidado que está a ver e compara-o com o ecrã">
+                      {busy ? <LoaderCircle size={16} className="animate-spin" /> : <ScanEye size={16} />} Verificar a impressão
+                    </button>
+                    <p className={ui.hint}>Um PDF por convidado, para imprimir ou enviar por WhatsApp ou email.</p>
+                  </div>
 
-                  <button onClick={generate} disabled={!fontsReady || busy} className={`${ui.secondary} w-full`} title="Cria o PDF do convidado que está a ver e compara-o com o ecrã">
-                    {busy ? <LoaderCircle size={16} className="animate-spin" /> : <ScanEye size={16} />} Verificar a impressão
-                  </button>
-                  <button
-                    onClick={() => setDialog("generate")}
-                    disabled={!fontsReady || guestCount === 0 || fields.length === 0}
-                    className={`${ui.primary} w-full py-3 text-base`}
-                  >
-                    <FileDown size={18} /> Gerar convites{guestCount ? ` (${guestCount})` : ""}
-                  </button>
+                  <div className="space-y-2 border-t border-hairline pt-4">
+                    <p className="text-[13px] font-semibold text-ink">Link pessoal e respostas</p>
+                    {account.userId && eventId ? (
+                      <>
+                        <a href={`/evento/${eventId}`} className={`${ui.secondary} w-full`}>
+                          <Send size={16} /> Enviar por WhatsApp
+                        </a>
+                        <p className={ui.hint}>
+                          Cada convidado recebe uma mensagem com o seu link, onde diz se vem. As respostas chegam a «Respostas».
+                        </p>
+                        <a href={`/evento/${eventId}`} className={`${ui.ghost} w-full`}>
+                          <ListChecks size={16} /> Ver respostas
+                        </a>
+                        <button
+                          onClick={() => setDialog("event")}
+                          className="flex w-full items-center gap-3 rounded-2xl border border-hairline bg-white p-3 text-left hover:border-ink/20"
+                        >
+                          <CalendarHeart size={20} className="shrink-0 text-wine" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{eventName}</span>
+                            <span className="block text-xs text-muted">Data, local e opções de resposta</span>
+                          </span>
+                          <ChevronRight size={16} className="text-muted" />
+                        </button>
+                      </>
+                    ) : (
+                      <div className={`rounded-2xl p-4 text-[13px] ${needsLinks ? "bg-wine-soft text-wine" : "bg-linen/60 text-ink/80"}`}>
+                        {needsLinks && <p className="font-semibold">O QR code precisa da sua conta</p>}
+                        <p className={`leading-relaxed ${needsLinks ? "mt-1" : ""}`}>
+                          Guarde o convite na sua conta para enviar a cada convidado o seu link por WhatsApp e ver quem vem.
+                        </p>
+                        {account.userId ? (
+                          <button onClick={saveToAccount} className={`${ui.primary} mt-3 w-full`}>
+                            <UploadCloud size={16} /> Guardar na conta
+                          </button>
+                        ) : (
+                          <a href="/entrar" className={`${needsLinks ? ui.primary : ui.secondary} mt-3 w-full`}>
+                            Entrar
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </div>
@@ -1333,10 +1494,27 @@ export default function Editor() {
                 viewBox={`0 0 ${design.widthPt} ${design.heightPt}`}
               >
                 {fields.map((f) => {
+                  const hiddenHere = !fieldShows(f, previewRow);
+                  if (f.kind === "image") {
+                    if (!f.image) return null;
+                    return (
+                      <image
+                        key={f.id}
+                        opacity={hiddenHere ? 0.18 : 1}
+                        data-image={f.id}
+                        href={f.image}
+                        x={f.x}
+                        y={f.y}
+                        width={f.w}
+                        height={f.h}
+                        preserveAspectRatio="xMidYMid meet"
+                      />
+                    );
+                  }
                   if (f.kind === "qr") {
                     const q = layoutQr(fieldValue(f, viewRow) || placeholderLink(origin()), f);
                     return (
-                      <g key={f.id} data-qr={f.id}>
+                      <g key={f.id} data-qr={f.id} opacity={hiddenHere ? 0.18 : 1}>
                         {f.qrBackground && <rect x={q.x} y={q.y} width={q.size} height={q.size} fill="#ffffff" />}
                         <path d={q.path} transform={`translate(${q.x} ${q.y}) scale(${q.module})`} fill={f.color} />
                       </g>
@@ -1345,7 +1523,7 @@ export default function Editor() {
                   const L = layouts[f.id];
                   if (!L) return null;
                   return (
-                    <g key={f.id} fill={f.color}>
+                    <g key={f.id} fill={f.color} opacity={hiddenHere ? 0.18 : 1} data-hidden-here={hiddenHere || undefined}>
                       {L.lines.flatMap((line, li) =>
                         line.glyphs.map((g, i) => (
                           <path
@@ -1375,7 +1553,7 @@ export default function Editor() {
               )}
 
               {/* Interaction layer */}
-              <div className="absolute inset-0 cursor-crosshair" onPointerDown={onPageDown}>
+              <div className="absolute inset-0" onPointerDown={onPageDown} onDoubleClick={onPageDoubleClick}>
                 {showBoxes &&
                   guides?.v.map((x) => (
                     <div key={`v${x}`} data-guide className="pointer-events-none absolute inset-y-0 w-px bg-wine" style={{ left: x * k }} />
@@ -1387,7 +1565,7 @@ export default function Editor() {
                 {showBoxes &&
                   fields.map((f) => {
                     const isSel = f.id === selectedId;
-                    const over = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : layouts[f.id]?.overflow;
+                    const over = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : f.kind === "text" && layouts[f.id]?.overflow;
                     return (
                       <div
                         key={f.id}
@@ -1467,7 +1645,7 @@ export default function Editor() {
           <aside key={selected.id} className="pi-slide-in flex w-[320px] shrink-0 flex-col border-l border-hairline bg-paper">
             <div className="flex items-center gap-3 border-b border-hairline px-5 py-4">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-wine-soft text-wine">
-                {selected.kind === "qr" ? <QrCode size={18} /> : <Type size={18} />}
+                <FieldIcon kind={selected.kind} />
               </span>
               <input
                 aria-label="Nome do campo"
@@ -1484,6 +1662,7 @@ export default function Editor() {
                 field={selected}
                 layout={layouts[selected.id]}
                 columns={guests?.columns ?? null}
+                rows={guests?.rows ?? null}
                 sample={selectedSample}
                 onChange={(patch) => updateField(selected.id, patch)}
                 onDelete={() => removeField(selected.id)}
@@ -1612,4 +1791,10 @@ export default function Editor() {
       )}
     </div>
   );
+}
+
+function FieldIcon({ kind }: { kind: Field["kind"] }) {
+  if (kind === "qr") return <QrCode size={18} />;
+  if (kind === "image") return <ImageIcon size={18} />;
+  return <Type size={18} />;
 }

@@ -74,7 +74,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\nMaria da Conceição\t2\n");
   await expectGuestCount(page, 3);
 
-  await goStep(page, "Textos");
+  await goStep(page, "Convite");
   await page.getByRole("button", { name: "QR code", exact: true }).click();
   await expect(page.locator("[data-qr]")).toHaveCount(1);
 
@@ -93,7 +93,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   expect(files?.map((f) => f.name)).toEqual(["design.pdf"]);
 
   // Generate: every PDF gets its own working link.
-  await goStep(page, "Gerar");
+  await goStep(page, "Enviar");
   await page.getByRole("button", { name: "Gerar convites (3)" }).click();
   const dialog = page.getByRole("dialog");
   const download = page.waitForEvent("download");
@@ -144,7 +144,7 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   expect(still?.guest?.name).toBe("Ana Machava");
 
   // Start over in this browser, then reopen the event from the account.
-  await goStep(page, "Design");
+  await goStep(page, "Convite");
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Começar de novo" }).click();
   await expect(page.getByText("Arraste para aqui o seu convite")).toBeVisible();

@@ -238,3 +238,71 @@ describe("generatePdf", () => {
     expect((await PDFDocument.load(out)).getPageCount()).toBe(1);
   });
 });
+
+describe("image fields", () => {
+  // A 2×1 red PNG: the picture is twice as wide as it is tall.
+  const PNG_2x1 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGP4z8DAwMDAAAAOAgH/2bl8MAAAAABJRU5ErkJggg==";
+
+  it("draws the picture whole and centred inside its box, the same on every invite", async () => {
+    const design = await sampleDesign();
+    const f = field({ id: "img", kind: "image", label: "Imagem", text: "", image: PNG_2x1, imageRatio: 2, x: 50, y: 100, w: 100, h: 100 });
+    const out = await generatePdf(design, [f], fonts);
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    const ops = await (await doc.getPage(1)).getOperatorList();
+    const at = ops.fnArray.indexOf(pdfjs.OPS.paintImageXObject);
+    expect(at).toBeGreaterThan(0);
+    // pdf-lib writes translate, rotate, scale… as separate transforms: combine them.
+    let m = [1, 0, 0, 1, 0, 0];
+    for (let i = ops.fnArray.lastIndexOf(pdfjs.OPS.save, at); i < at; i++) {
+      if (ops.fnArray[i] !== pdfjs.OPS.transform) continue;
+      const [a, b, c, d, e, f2] = ops.argsArray[i] as number[];
+      m = [a * m[0] + b * m[2], a * m[1] + b * m[3], c * m[0] + d * m[2], c * m[1] + d * m[3], e * m[0] + f2 * m[2] + m[4], e * m[1] + f2 * m[3] + m[5]];
+    }
+    const [w, , , h, x, y] = m.map((v) => Math.round(v * 100) / 100);
+    // 2:1 in a 100×100 box → 100×50, vertically centred.
+    expect([w, h, x]).toEqual([100, 50, 50]);
+    expect(y).toBeCloseTo(design.heightPt - 100 - 25 - 50, 2);
+  });
+
+  it("an image field has no text value", () => {
+    expect(displayText({ prefix: "", suffix: "" , uppercase: false }, "")).toBe("");
+  });
+});
+
+describe("Válido para N pessoas", () => {
+  const f = { prefix: "Válido para ", suffix: " pessoas", suffixOne: " pessoa", uppercase: false };
+  it("uses the singular for 1 and hides the text without a number", () => {
+    expect(displayText(f, "2")).toBe("Válido para 2 pessoas");
+    expect(displayText(f, "1")).toBe("Válido para 1 pessoa");
+    expect(displayText(f, "")).toBe("");
+    expect(displayText({ ...f, suffixOne: "" }, "1")).toBe("Válido para 1 pessoas");
+  });
+});
+
+describe("elements only on some invites", () => {
+  it("fieldShows: by value (ignoring case and accents) or by any value", async () => {
+    const { fieldShows, fieldsFor } = await import("./guests");
+    const vip = field({ id: "v", showIf: { column: "VIP", value: "" } });
+    const honra = field({ id: "h", showIf: { column: "Mesa", value: "honra" } });
+    expect(fieldShows(vip, { VIP: "x" })).toBe(true);
+    expect(fieldShows(vip, { VIP: " " })).toBe(false);
+    expect(fieldShows(honra, { Mesa: "Honra" })).toBe(true);
+    expect(fieldShows(honra, { Mesa: "4" })).toBe(false);
+    expect(fieldShows(honra, null)).toBe(true); // no guest: shown while designing
+    expect(fieldsFor([field(), vip, honra], { VIP: "", Mesa: "honra" }).map((f) => f.id)).toEqual(["f1", "h"]);
+  });
+
+  it("the batch leaves an element out of the invites it is not for", async () => {
+    const { generateBatch } = await import("./generate");
+    const design = await sampleDesign();
+    const name = field({ column: "Nome" });
+    const vip = field({ id: "v", label: "VIP", text: "Lugar reservado", column: null, y: 420, showIf: { column: "VIP", value: "" } });
+    const rows = [{ Nome: "Ana", VIP: "x" }, { Nome: "João", VIP: "" }];
+    const out = await generateBatch(design, [name, vip], fonts, rows, { format: "combined", pattern: "{Nome}" });
+    const doc = await pdfjs.getDocument({ data: out.bytes.slice() }).promise;
+    const text = async (n: number) =>
+      (await (await doc.getPage(n)).getTextContent()).items.map((i) => ("str" in i ? i.str : "")).join(" ");
+    expect(await text(1)).toContain("Lugar reservado");
+    expect(await text(2)).not.toContain("Lugar reservado");
+  });
+});

@@ -202,6 +202,30 @@ begin
   if (j -> 'rsvp' ->> 'companions')::int <> 0 then raise exception 'FAIL: "not attending" has no companions'; end if;
   checks := checks + 3;
 
+  -- "Válido para 4 pessoas": the invite's seats decide the companions (3), not the event's limit (2).
+  execute 'reset role';
+  update public.guests set seats = 4 where id = guest_a;
+  execute 'set local role anon';
+  j := public.invite_by_token(token);
+  if (j -> 'event' ->> 'max_companions')::int <> 3 or not (j -> 'event' ->> 'allow_companions')::boolean then
+    raise exception 'FAIL: the page offers seats - 1 companions, got %', j -> 'event';
+  end if;
+  j := public.submit_rsvp(token, 'yes', 3);
+  if (j -> 'rsvp' ->> 'companions')::int is distinct from 3 then raise exception 'FAIL: companions up to the seats are accepted, got %', j; end if;
+  j := public.submit_rsvp(token, 'yes', 4);
+  if j ->> 'error' is distinct from 'too_many_companions' or (j ->> 'max')::int <> 3 then raise exception 'FAIL: companions over the seats are rejected, got %', j; end if;
+  execute 'reset role';
+  update public.guests set seats = 1 where id = guest_a;
+  execute 'set local role anon';
+  j := public.submit_rsvp(token, 'yes', 1);
+  if (j -> 'rsvp' ->> 'companions')::int is distinct from 0 or (public.invite_by_token(token) -> 'event' ->> 'allow_companions')::boolean then
+    raise exception 'FAIL: an invite for 1 person has no companions, got %', j;
+  end if;
+  execute 'reset role';
+  update public.guests set seats = null where id = guest_a;
+  execute 'set local role anon';
+  checks := checks + 4;
+
   -- A link cannot change its answer endlessly: after 20 changes in 10 minutes it is refused.
   for i in 1..30 loop
     j := public.submit_rsvp(token, case when i % 2 = 0 then 'yes' else 'no' end);
