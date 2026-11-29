@@ -65,6 +65,6 @@ describe("applyImport", () => {
 
     const replaced = applyImport(list, plan, { mode: "replace", nameColumn: "Nome", skipDuplicates: true });
     expect(replaced.list.rows).toHaveLength(1);
-    expect(replaced.list.columns).toEqual(["Nome", "Dieta"]);
+    expect(replaced.list.columns).toEqual(["Nome", "Dieta", "Mesa"]); // a new list always has a table column
   });
 });

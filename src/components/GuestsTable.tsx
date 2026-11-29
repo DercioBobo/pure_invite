@@ -1,9 +1,11 @@
 "use client";
 
-import { Eye, MoreHorizontal, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { Armchair, Eye, ListFilter, MoreHorizontal, Plus, Printer, Search, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { newGuestId, normalize, parseDelimited, type GuestList } from "@/lib/guests";
-import { Menu, MenuItem, ui } from "./ui";
+import { groupByTable, TABLE_COLUMN, tableCellValue, tableColumn, tableKey, tableLabel as tableLabelOf } from "@/lib/seating";
+import { SeatingDialog, TablesView } from "./Seating";
+import { Menu, MenuItem, Segmented, ui } from "./ui";
 
 const ROW_H = 44;
 const OVERSCAN = 12;
@@ -26,7 +28,10 @@ export default function GuestsTable({
   onDeleteColumn,
   onPreview,
   onImport,
+  title,
 }: {
+  /** The invitation's name, used as the title of the printed table plan. */
+  title: string;
   guests: GuestList | null;
   nameColumn: string;
   /** Columns shown on the invitation (tagged in the header). */
@@ -38,8 +43,14 @@ export default function GuestsTable({
   onPreview: (index: number) => void;
   onImport: () => void;
 }) {
-  const list: GuestList = guests ?? { columns: [nameColumn || "Nome"], rows: [], ids: [] };
+  const list: GuestList = guests ?? { columns: [nameColumn || "Nome", TABLE_COLUMN], rows: [], ids: [] };
   const cols = list.columns;
+  const tableCol = tableColumn(cols);
+  const [view, setView] = useState<"list" | "tables">("list");
+  /** Show only one table (its key; "" = guests without a table). */
+  const [tableFilter, setTableFilter] = useState<{ key: string; label: string; value: string } | null>(null);
+  const [seating, setSeating] = useState(false);
+  const [assign, setAssign] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<{ col: string; value: string } | null>(null);
@@ -50,10 +61,47 @@ export default function GuestsTable({
 
   // Rows matching the search, as indexes into the full list.
   const q = normalize(query.trim());
+  const filter = tableCol && tableFilter ? tableFilter.key : null;
   const visible = useMemo(
-    () => list.rows.map((_, i) => i).filter((i) => !q || cols.some((c) => normalize(list.rows[i][c] ?? "").includes(q))),
-    [list.rows, cols, q],
+    () =>
+      list.rows
+        .map((_, i) => i)
+        .filter(
+          (i) =>
+            (filter === null || tableKey(list.rows[i][tableCol!]) === filter) &&
+            (!q || cols.some((c) => normalize(list.rows[i][c] ?? "").includes(q))),
+        ),
+    [list.rows, cols, q, filter, tableCol],
   );
+  const groups = useMemo(() => groupByTable(guests, tableCol), [guests, tableCol]);
+  const filterLabel = filter === null ? null : (tableFilter?.label ?? "");
+  /** The cell value new guests get while one table is shown. */
+  const filterValue = filter ? (tableFilter?.value ?? "") : "";
+
+  function showTable(key: string | null) {
+    const g = groups.find((x) => x.key === key);
+    if (key === "") setTableFilter({ key: "", label: "Sem mesa", value: "" });
+    else if (key === null || !g || !tableCol) setTableFilter(null);
+    else setTableFilter({ key, label: g.label, value: tableCellValue(list.rows[g.rows[0]][tableCol]) });
+    setSelected(new Set());
+    setView("list");
+  }
+
+  /** Puts the selected guests at one table. */
+  function assignTable(value: string) {
+    let col = tableCol;
+    let base = list;
+    if (!col) {
+      col = TABLE_COLUMN;
+      base = { ...list, columns: [...cols, col], rows: list.rows.map((r) => ({ ...r, [col!]: "" })) };
+    }
+    const v = tableCellValue(value);
+    const n = selected.size;
+    onChange({ ...base, rows: base.rows.map((r, i) => (selected.has(base.ids[i]) ? { ...r, [col!]: v } : r)) });
+    setSelected(new Set());
+    setAssign(null);
+    setStatus(`${n} ${n === 1 ? "convidado" : "convidados"} ${v ? `na ${tableLabelOf(v)}` : "sem mesa"}.`);
+  }
 
   // Windowing: only rows in view (plus a margin) are rendered.
   const first = Math.max(0, Math.floor(scroll.top / ROW_H) - OVERSCAN);
@@ -99,7 +147,11 @@ export default function GuestsTable({
   }, [status]);
 
   // ---------------------------------------------------------------- edits
-  const blank = () => Object.fromEntries(cols.map((c) => [c, ""]));
+  /** A new row; while one table is shown, new guests go to that table. */
+  const blank = (): Record<string, string> => ({
+    ...Object.fromEntries(cols.map((c) => [c, ""])),
+    ...(tableCol && filterValue ? { [tableCol]: filterValue } : {}),
+  });
 
   const setCell = (row: number, col: string, value: string) =>
     onChange({ ...list, rows: list.rows.map((r, i) => (i === row ? { ...r, [col]: value } : r)) });
@@ -185,37 +237,152 @@ export default function GuestsTable({
     <div className="flex h-full flex-col">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3 border-b border-hairline bg-paper px-5 py-3">
-        <label className="relative w-72">
-          <span className="sr-only">Procurar na lista</span>
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar na lista" className={`${ui.input} pl-9`} />
-        </label>
-        <span className="text-sm text-muted" data-table-count={list.rows.length}>
-          {q ? `${visible.length} de ${list.rows.length}` : `${list.rows.length} ${list.rows.length === 1 ? "convidado" : "convidados"}`}
-        </span>
-        {selected.size > 0 && (
-          <button
-            onClick={() => window.confirm(`Apagar ${selected.size} ${selected.size === 1 ? "convidado" : "convidados"}?`) && removeRows(selected)}
-            className={`${ui.secondary} border-danger/30 text-danger hover:border-danger/50`}
-          >
-            <Trash2 size={16} /> Apagar {selected.size}
-          </button>
+        <div className="w-48">
+          <Segmented
+            label="Mostrar"
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              setSelected(new Set());
+            }}
+            options={[
+              { value: "list", label: "Lista" },
+              { value: "tables", label: "Mesas" },
+            ]}
+          />
+        </div>
+        {view === "list" && (
+          <>
+            <label className="relative w-64">
+              <span className="sr-only">Procurar na lista</span>
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar na lista" className={`${ui.input} pl-9`} />
+            </label>
+            {tableCol && groups.length > 0 && (
+              <label className="relative">
+                <span className="sr-only">Filtrar por mesa</span>
+                <ListFilter size={15} className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${filter !== null ? "text-wine" : "text-muted"}`} />
+                <select
+                  value={filter ?? "*"}
+                  onChange={(e) => showTable(e.target.value === "*" ? null : e.target.value)}
+                  className={`${ui.input} w-auto max-w-56 pl-9 pr-8 ${filter !== null ? "border-wine/50 bg-wine-soft font-medium text-wine" : ""}`}
+                >
+                  <option value="*">Todas as mesas</option>
+                  {filter !== null && !groups.some((g) => g.key === filter) && <option value={filter}>{filterLabel} (0)</option>}
+                  {groups.map((g) => (
+                    <option key={g.key} value={g.key}>
+                      {g.label} ({g.rows.length})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span className="text-sm text-muted" data-table-count={list.rows.length}>
+              {q || filter !== null ? `${visible.length} de ${list.rows.length}` : `${list.rows.length} ${list.rows.length === 1 ? "convidado" : "convidados"}`}
+            </span>
+          </>
+        )}
+        {view === "list" && selected.size > 0 && (
+          <>
+            {assign === null ? (
+              <button onClick={() => setAssign(filterValue)} className={ui.secondary}>
+                <Armchair size={16} /> Pôr na mesa
+              </button>
+            ) : (
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  assignTable(assign);
+                }}
+              >
+                <input
+                  autoFocus
+                  aria-label="Mesa para os convidados selecionados"
+                  list="guest-tables"
+                  value={assign}
+                  onChange={(e) => setAssign(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setAssign(null)}
+                  placeholder="Ex.: 4"
+                  autoComplete="off"
+                  className={`${ui.input} w-28`}
+                />
+                <datalist id="guest-tables">
+                  {groups
+                    .filter((g) => g.key !== "")
+                    .map((g) => (
+                      <option key={g.key} value={tableCellValue(list.rows[g.rows[0]][tableCol!])}>
+                        {g.label}
+                      </option>
+                    ))}
+                </datalist>
+                <button type="submit" className={ui.primary}>
+                  Pôr {selected.size} na mesa
+                </button>
+                <button type="button" onClick={() => setAssign(null)} className={`${ui.icon} h-9 w-9`} aria-label="Cancelar">
+                  <X size={16} />
+                </button>
+              </form>
+            )}
+            <button
+              onClick={() => window.confirm(`Apagar ${selected.size} ${selected.size === 1 ? "convidado" : "convidados"}?`) && removeRows(selected)}
+              className={`${ui.secondary} border-danger/30 text-danger hover:border-danger/50`}
+            >
+              <Trash2 size={16} /> Apagar {selected.size}
+            </button>
+          </>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <button onClick={addColumn} className={ui.ghost} aria-label="Adicionar coluna">
-            <Plus size={16} /> Coluna
-          </button>
+          {tableCol && list.rows.length > 0 && (
+            <button onClick={() => setSeating(true)} className={ui.ghost}>
+              <Printer size={16} /> Imprimir mesas
+            </button>
+          )}
+          {view === "list" && (
+            <button onClick={addColumn} className={ui.ghost} aria-label="Adicionar coluna">
+              <Plus size={16} /> Coluna
+            </button>
+          )}
           <button onClick={onImport} className={ui.secondary}>
             <Upload size={16} /> Importar convidados
           </button>
         </div>
       </div>
 
+      {view === "list" && filter !== null && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-wine/15 bg-wine-soft/60 px-5 py-2 text-sm" data-table-filter={filterLabel}>
+          <span className="font-semibold text-wine">{filterLabel}</span>
+          <span className="text-ink/75">
+            {visible.length} {visible.length === 1 ? "convidado" : "convidados"}.
+            {filter !== "" && " Os nomes que escrever na última linha ficam nesta mesa."}
+          </span>
+          <button onClick={() => showTable(null)} className="ml-auto font-medium text-wine underline-offset-2 hover:underline">
+            Mostrar todas as mesas
+          </button>
+        </div>
+      )}
+
+      {view === "tables" && (
+        <div className="min-h-0 flex-1 overflow-auto bg-linen/40">
+          <TablesView
+            list={list}
+            nameColumn={nameColumn}
+            column={tableCol}
+            onOpenTable={(key) => showTable(key)}
+            onAddColumn={() => onChange({ ...list, columns: [...cols, TABLE_COLUMN], rows: list.rows.map((r) => ({ ...r, [TABLE_COLUMN]: "" })) })}
+          />
+        </div>
+      )}
+
+      {seating && tableCol && (
+        <SeatingDialog list={list} nameColumn={nameColumn} column={tableCol} title={title} onClose={() => setSeating(false)} />
+      )}
+
       {/* Grid */}
       <div
         ref={scroller}
         onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
-        className="relative min-h-0 flex-1 overflow-auto bg-white"
+        className={`relative min-h-0 flex-1 overflow-auto bg-white ${view === "list" ? "" : "hidden"}`}
         role="grid"
         aria-label="Lista de convidados"
         aria-rowcount={list.rows.length + 2}
@@ -318,7 +485,19 @@ export default function GuestsTable({
                   </span>
                   <span className="flex items-center px-2 text-xs tabular-nums text-muted">{i + 1}</span>
                   {cols.map((c, ci) => (
-                    <div key={c} role="gridcell" className="border-l border-hairline/50">
+                    <div key={c} role="gridcell" className="relative border-l border-hairline/50">
+                      {c === tableCol && (row[c] ?? "").trim() && filter === null && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => showTable(tableKey(row[c]))}
+                          className="absolute right-1.5 top-1/2 z-[1] flex h-7 -translate-y-1/2 items-center gap-1 rounded-lg bg-wine-soft px-2 text-[12px] font-medium text-wine opacity-0 transition-opacity hover:bg-wine hover:text-white group-hover:opacity-100"
+                          aria-label={`Ver a ${tableLabelOf(row[c])}`}
+                          title={`Ver só a ${tableLabelOf(row[c])}`}
+                        >
+                          <ListFilter size={13} /> Ver mesa
+                        </button>
+                      )}
                       <input
                         data-cell={`${i}:${ci}`}
                         autoComplete="off"
@@ -371,7 +550,17 @@ export default function GuestsTable({
                     spellCheck={false}
                     aria-label={ci === 0 || c === nameColumn ? "Novo convidado" : `${c}, novo convidado`}
                     value=""
-                    placeholder={c === nameColumn ? (list.rows.length ? "Escreva o próximo nome" : "Escreva o primeiro nome") : ""}
+                    placeholder={
+                      c === nameColumn
+                        ? filterValue
+                          ? `Escreva um nome para a ${filterLabel}`
+                          : list.rows.length
+                            ? "Escreva o próximo nome"
+                            : "Escreva o primeiro nome"
+                        : c === tableCol && filterValue
+                          ? filterValue
+                          : ""
+                    }
                     onChange={(e) => e.target.value && addRow(c, e.target.value)}
                     onKeyDown={(e) => onCellKey(e, NEW_ROW, ci)}
                     onPaste={(e) => {

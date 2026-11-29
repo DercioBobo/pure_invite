@@ -1118,6 +1118,7 @@ export default function Editor() {
                       <li>Enter passa ao convidado seguinte.</li>
                       <li>Cole vários nomes de uma vez numa célula.</li>
                       <li>Clique no título de uma coluna para lhe mudar o nome.</li>
+                      <li>Em «Mesas» vê quem fica em cada mesa e imprime o plano das mesas.</li>
                     </ul>
                   </div>
                 </div>
@@ -1235,6 +1236,7 @@ export default function Editor() {
           {design && step === "guests" && guestView === "list" && (
             <div className="absolute inset-0 z-20 bg-paper" data-guest-table>
               <GuestsTable
+                title={eventName ?? ""}
                 guests={guests}
                 nameColumn={listNameColumn}
                 usedColumns={mappedColumns}

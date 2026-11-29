@@ -34,13 +34,15 @@ test("the guest table: type, Enter, paste lines, columns, import without losing 
   await guestCount(page, 5);
   await expect(table(page).getByText("3 linhas coladas.")).toBeVisible();
 
-  // Add a column and fill it.
-  await table(page).getByRole("button", { name: "Adicionar coluna" }).click();
-  await table(page).getByLabel("Nome da coluna").fill("Mesa");
-  await table(page).getByLabel("Nome da coluna").press("Enter");
+  // "Mesa" is there from the start; add another column and fill it.
   await expect(table(page).getByRole("columnheader", { name: /Mesa/ })).toBeVisible();
   await table(page).getByLabel("Mesa, linha 1").fill("4");
   await expect(table(page).getByLabel("Mesa, linha 1")).toHaveValue("4");
+  await table(page).getByRole("button", { name: "Adicionar coluna" }).click();
+  await table(page).getByLabel("Nome da coluna").fill("Telefone");
+  await table(page).getByLabel("Nome da coluna").press("Enter");
+  await expect(table(page).getByRole("columnheader", { name: /Telefone/ })).toBeVisible();
+  await table(page).getByLabel("Telefone, linha 2").fill("84 123 4567");
 
   // Import with the list already there: it adds, and a repeated name is skipped.
   await table(page).getByRole("button", { name: "Importar convidados" }).click();

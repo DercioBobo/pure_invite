@@ -273,6 +273,8 @@ export function applyImport(
     columns.push(name);
     return name;
   });
+  // A new list always has a table column, ready for the seating plan.
+  if (base.columns.length === 0 && columns.length > 0 && !columns.some((c) => /mesa|table/.test(normalize(c)))) columns.push("Mesa");
 
   const nameCol =
     (opts.nameColumn && columns.includes(opts.nameColumn) ? opts.nameColumn : null) ?? suggestColumn("Nome", columns) ?? dest.find(Boolean) ?? null;
