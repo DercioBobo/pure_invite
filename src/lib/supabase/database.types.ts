@@ -146,6 +146,89 @@ export type Database = {
         }
         Relationships: []
       }
+      gift_picks: {
+        Row: {
+          event_id: string
+          gift_id: string
+          guest_id: string
+          picked_at: string
+          quantity: number
+        }
+        Insert: {
+          event_id: string
+          gift_id: string
+          guest_id: string
+          picked_at?: string
+          quantity?: number
+        }
+        Update: {
+          event_id?: string
+          gift_id?: string
+          guest_id?: string
+          picked_at?: string
+          quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_picks_gift_id_event_id_fkey"
+            columns: ["gift_id", "event_id"]
+            isOneToOne: false
+            referencedRelation: "gifts"
+            referencedColumns: ["id", "event_id"]
+          },
+          {
+            foreignKeyName: "gift_picks_guest_id_event_id_fkey"
+            columns: ["guest_id", "event_id"]
+            isOneToOne: false
+            referencedRelation: "guests"
+            referencedColumns: ["id", "event_id"]
+          },
+        ]
+      }
+      gifts: {
+        Row: {
+          created_at: string
+          event_id: string
+          id: string
+          name: string
+          note: string | null
+          quantity: number | null
+          sort_order: number
+          updated_at: string
+          url: string | null
+        }
+        Insert: {
+          created_at?: string
+          event_id: string
+          id?: string
+          name: string
+          note?: string | null
+          quantity?: number | null
+          sort_order?: number
+          updated_at?: string
+          url?: string | null
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          id?: string
+          name?: string
+          note?: string | null
+          quantity?: number | null
+          sort_order?: number
+          updated_at?: string
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gifts_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       guests: {
         Row: {
           created_at: string
@@ -372,7 +455,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      gifts_by_token: { Args: { p_token: string }; Returns: Json }
       invite_by_token: { Args: { p_token: string }; Returns: Json }
+      pick_gift: {
+        Args: { p_gift_id: string; p_quantity: number; p_token: string }
+        Returns: Json
+      }
       mark_invite_opened: { Args: { p_token: string }; Returns: undefined }
       submit_rsvp: {
         Args: {

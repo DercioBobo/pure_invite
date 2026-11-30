@@ -3,9 +3,9 @@
 import { isLink, mapUrl } from "@/lib/maps";
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ImageUp, MapPin, Trash2 } from "lucide-react";
 import { IconGlyph } from "./IconGlyph";
-import { fieldIcon, iconModeOf, type IconMode, type IconPos } from "@/lib/icons";
+import { fieldIcon, ICON_CHOICES, iconModeOf, type IconMode, type IconPos } from "@/lib/icons";
 import { useRef, useState, type ReactNode } from "react";
-import { fieldShows, ownText } from "@/lib/guests";
+import { customUrl, fieldShows, ownText } from "@/lib/guests";
 import { waMessage, waNumber, waUrl } from "@/lib/whatsapp";
 import { readPlacedImage } from "@/lib/image";
 import { FONTS } from "@/lib/fonts";
@@ -315,6 +315,34 @@ export default function FieldPanel({
             )}
             <p className={ui.hint}>No PDF, tocar no texto abre o mapa.</p>
           </div>
+        )}
+        {field.href !== undefined && (
+          <div className="space-y-1.5">
+            <label className={ui.label}>
+              Link
+              <input
+                value={field.href}
+                onChange={(e) => onChange({ href: e.target.value })}
+                placeholder="https://…"
+                inputMode="url"
+                className={`${ui.input} mt-1.5 ${customUrl(field.href) ? "" : "border-wine/50"}`}
+              />
+            </label>
+            {field.href.trim() && !customUrl(field.href) ? (
+              <p className="text-[13px] text-danger">Não parece um endereço da internet.</p>
+            ) : customUrl(field.href) ? (
+              <p className="flex items-center justify-between gap-2 text-[13px]">
+                <span className="min-w-0 truncate text-muted">{customUrl(field.href)}</span>
+                <a href={customUrl(field.href)} target="_blank" rel="noopener noreferrer" className="shrink-0 font-medium text-wine underline-offset-2 hover:underline" data-href-open>
+                  Abrir
+                </a>
+              </p>
+            ) : null}
+            <p className={ui.hint}>Um site, um álbum de fotos, um vídeo, um formulário… No PDF, tocar no texto abre-o.</p>
+          </div>
+        )}
+        {field.link === "gifts" && (
+          <p className={ui.hint}>No PDF, tocar no texto abre a lista de presentes na página de cada convidado. A lista muda-se no menu da conta → Lista de presentes.</p>
         )}
         {field.whatsapp && <WhatsAppSettings field={field} columns={columns} rows={rows ?? null} onChange={onChange} />}
         {fieldIcon(field) && <IconModePicker field={field} onChange={onChange} />}
@@ -686,6 +714,25 @@ function IconModePicker({ field, onChange }: { field: Field; onChange: (patch: P
           { value: "icon", label: <span aria-label="Só o ícone"><IconGlyph name={name} size={16} /></span>, title: "Só o ícone" },
         ]}
       />
+      {iconModeOf(field) !== "text" && (
+        <div role="group" aria-label="Escolher ícone" className="grid grid-cols-8 gap-1 pt-1">
+          {ICON_CHOICES.map((c) => (
+            <button
+              key={c.name}
+              type="button"
+              title={c.label}
+              aria-label={c.label}
+              aria-pressed={name === c.name}
+              onClick={() => onChange({ icon: c.name })}
+              className={`flex h-8 items-center justify-center rounded-lg transition-colors ${
+                name === c.name ? "bg-wine text-white" : "text-ink/70 hover:bg-linen hover:text-ink"
+              }`}
+            >
+              <IconGlyph name={c.name} size={16} />
+            </button>
+          ))}
+        </div>
+      )}
       {iconModeOf(field) === "both" && (
         <div className="space-y-1.5 pt-1.5">
           <span className={ui.label}>Posição do ícone</span>

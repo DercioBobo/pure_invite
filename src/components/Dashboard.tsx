@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Eye,
+  Gift,
   LoaderCircle,
   MessageCircle,
   MoreHorizontal,
@@ -185,6 +186,10 @@ export default function Dashboard({ eventId }: { eventId: string }) {
   return (
     <Shell
       actions={
+        <>
+        <Link href={`/evento/${eventId}/presentes`} className={ui.ghost}>
+          <Gift size={16} /> Lista de presentes
+        </Link>
         <button
           onClick={() => downloadBytes(exportWorkbook(data), `respostas-${data.event.name.slice(0, 40)}.xlsx`, XLSX_MIME)}
           disabled={data.guests.length === 0}
@@ -192,6 +197,7 @@ export default function Dashboard({ eventId }: { eventId: string }) {
         >
           <Download size={16} /> Exportar Excel
         </button>
+        </>
       }
     >
       <div className="mx-auto w-full max-w-6xl px-6 py-10">
@@ -448,7 +454,8 @@ export default function Dashboard({ eventId }: { eventId: string }) {
   );
 }
 
-function Shell({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
+/** The page frame of an event's pages (Respostas, Lista de presentes). */
+export function Shell({ children, actions, title = "Respostas" }: { children: React.ReactNode; actions?: React.ReactNode; title?: string }) {
   return (
     <div className="min-h-screen bg-linen text-ink">
       <header className="sticky top-0 z-30 flex h-16 items-center gap-5 border-b border-hairline bg-paper px-5">
@@ -456,7 +463,7 @@ function Shell({ children, actions }: { children: React.ReactNode; actions?: Rea
         <Link href="/criar" className={ui.ghost}>
           <ArrowLeft size={16} /> Editor
         </Link>
-        <span className="font-display text-[22px] font-semibold text-ink/80">Respostas</span>
+        <span className="font-display text-[22px] font-semibold text-ink/80">{title}</span>
         <div className="ml-auto flex items-center gap-2">{actions}</div>
       </header>
       {children}

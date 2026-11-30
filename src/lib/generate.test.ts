@@ -331,6 +331,50 @@ describe("Link element", () => {
   });
 });
 
+describe("Lista de presentes and Outro link", () => {
+  const annotUrls = async (out: Uint8Array) => {
+    const doc = await pdfjs.getDocument({ data: out.slice() }).promise;
+    return (await (await doc.getPage(1)).getAnnotations()).map((a) => a.url);
+  };
+
+  it("the gift list opens each guest's own page of the list", async () => {
+    const { valuesFor } = await import("./guests");
+    const { LINK_COLUMN } = await import("./qr");
+    const gifts = field({ id: "g", text: "Lista de presentes", link: "gifts", fontId: "prata", maxSize: 14 });
+    const values = valuesFor([gifts], { Nome: "Ana", [LINK_COLUMN]: "https://exemplo.co.mz/r/abc" });
+    expect(values.g).toBe("Lista de presentes");
+    expect(await annotUrls(await generatePdf(await sampleDesign(), [gifts], fonts, values))).toEqual(["https://exemplo.co.mz/r/abc/presentes"]);
+    // No guest link yet: just the text.
+    expect(await annotUrls(await generatePdf(await sampleDesign(), [gifts], fonts, valuesFor([gifts], null)))).toEqual([]);
+  });
+
+  it("a custom link is the same on every invite, and is only a link once it is a web address", async () => {
+    const { valuesFor } = await import("./guests");
+    const own = field({ id: "o", text: "Ver as fotos", href: "noivos.co.mz/fotos", fontId: "prata", maxSize: 14 });
+    expect(await annotUrls(await generatePdf(await sampleDesign(), [own], fonts, valuesFor([own], { Nome: "Ana" })))).toEqual(["https://noivos.co.mz/fotos"]);
+    const unfinished = { ...own, href: "ainda não" };
+    expect(await annotUrls(await generatePdf(await sampleDesign(), [unfinished], fonts, valuesFor([unfinished], null)))).toEqual([]);
+  });
+
+  it("custom links: web addresses only", async () => {
+    const { customUrl } = await import("./guests");
+    expect(customUrl("https://exemplo.co.mz/a?b=1")).toBe("https://exemplo.co.mz/a?b=1");
+    expect(customUrl("www.youtube.com/watch?v=x")).toBe("https://www.youtube.com/watch?v=x");
+    expect(customUrl("javascript:alert(1)")).toBe("");
+    expect(customUrl("olá mundo")).toBe("");
+    expect(customUrl("localhost")).toBe("");
+    expect(customUrl("")).toBe("");
+  });
+
+  it("each element has its icon, and the icon can be changed", async () => {
+    const { fieldIcon } = await import("./icons");
+    expect(fieldIcon({ link: "gifts" })).toBe("gift");
+    expect(fieldIcon({ link: true })).toBe("confirm");
+    expect(fieldIcon({ href: "" })).toBe("link");
+    expect(fieldIcon({ href: "", icon: "camera" })).toBe("camera");
+  });
+});
+
 describe("Local element", () => {
   it("prints its text with the venue's map behind it, the same for every guest", async () => {
     const { valuesFor } = await import("./guests");

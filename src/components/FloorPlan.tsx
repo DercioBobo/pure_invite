@@ -43,6 +43,7 @@ import {
   boundsOf,
   duplicateItems,
   GRID,
+  isHostTable,
   isTable,
   itemBounds,
   itemCorners,
@@ -54,7 +55,6 @@ import {
   ROOM_MIN,
   ROOM_TEMPLATES,
   roomPrims,
-  seatCount,
   TABLE_SETS,
   TABLES,
   tableFor,
@@ -279,7 +279,14 @@ function PlanEditor({
 
   const selItems = plan.items.filter((i) => selected.has(i.id));
   const single = selItems.length === 1 ? selItems[0] : null;
-  const fillOf = (item: PlanItem): TableFill | null => (tableCol && isTable(item.kind) ? { people: seated.get(tableKey(item.table))?.people ?? 0 } : null);
+  /** Guests at a table out of its chairs. The hosts' table shows nothing until guests sit there. */
+  const fillOf = (item: PlanItem): TableFill | null => {
+    if (!tableCol || !isTable(item.kind)) return null;
+    const here = seated.get(tableKey(item.table));
+    return here || !isHostTable(item) ? { people: here?.people ?? 0 } : null;
+  };
+  /** Tables for guests: all but the hosts' table, unless guests were put there too. */
+  const forGuests = (item: PlanItem) => isTable(item.kind) && (!isHostTable(item) || seated.has(tableKey(item.table)));
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -658,8 +665,9 @@ function PlanEditor({
 
   // ---- drawing
 
-  const tables = plan.items.filter((i) => isTable(i.kind));
-  const seats = seatCount(plan);
+  const tables = plan.items.filter(forGuests);
+  const hostTables = plan.items.filter((i) => isTable(i.kind) && !forGuests(i));
+  const seats = tables.reduce((s, t) => s + tableGeometry(t).chairs.length, 0);
   const peopleSeated = [...seated.values()].reduce((s, x) => s + x.people, 0);
   const overFull = tables.filter((t) => {
     const f = fillOf(t);
@@ -962,6 +970,7 @@ function PlanEditor({
             <div className="flex flex-wrap items-baseline gap-x-3">
               <p className="font-medium" data-plan-seats={seats}>
                 {plural(tables.length, "mesa", "mesas")}, {plural(seats, "lugar", "lugares")}
+                {hostTables.length > 0 && <span className="font-normal text-muted"> e a mesa de honra</span>}
               </p>
               {tableCol && seated.size > 0 && (
                 <p className={peopleSeated > seats ? "text-danger" : "text-muted"}>
@@ -1219,7 +1228,13 @@ function TablePanel({
 
       <RotateButtons onRotate={onRotate} />
 
-      {seated && (
+      {kind === "head" && !here && (
+        <div className="rounded-2xl border border-hairline bg-white p-4" data-host-table>
+          <p className="text-sm font-medium">A mesa dos anfitriões</p>
+          <p className={`${ui.hint} mt-1`}>Não precisa de convidados da lista: não conta nos lugares nem aparece nas Mesas.</p>
+        </div>
+      )}
+      {seated && (kind !== "head" || here) && (
         <div className="rounded-2xl border border-hairline bg-white p-4" data-plan-guests={here?.rows.length ?? 0}>
           <p className={`text-sm font-medium ${people > seats ? "text-danger" : ""}`}>
             {here ? `${plural(people, "pessoa", "pessoas")} em ${plural(seats, "lugar", "lugares")}` : "Ainda ninguém nesta mesa"}

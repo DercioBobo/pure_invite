@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { newGuestId, normalize, parseDelimited, seatsColumn, type GuestList } from "@/lib/guests";
 import { inferSeats } from "@/lib/people";
 import { groupByTable, peopleIn, TABLE_COLUMN, tableCellValue, tableColumn, tableKey, tableLabel as tableLabelOf } from "@/lib/seating";
-import { isTable, tableGeometry, type FloorPlan } from "@/lib/floorplan";
+import { isHostTable, isTable, tableGeometry, type FloorPlan } from "@/lib/floorplan";
 import { seatsFor } from "@/lib/people";
 import { TablePicker, type TableOption } from "./TablePicker";
 import FloorPlanView from "./FloorPlan";
@@ -84,7 +84,8 @@ export default function GuestsTable({
     [list.rows, cols, q, filter, tableCol],
   );
   /** Tables drawn on the room plan count as tables even before anyone sits there. */
-  const planTables = useMemo(() => (floorPlan?.items ?? []).filter((i) => isTable(i.kind)).map((i) => i.table), [floorPlan]);
+  // The hosts' table (mesa de honra) needs no guests, so it is not offered as an empty table.
+  const planTables = useMemo(() => (floorPlan?.items ?? []).filter((i) => isTable(i.kind) && !isHostTable(i)).map((i) => i.table), [floorPlan]);
   const groups = useMemo(() => groupByTable(guests, tableCol, planTables), [guests, tableCol, planTables]);
   /** Every table with who is there and, when it is on the room plan, its places. */
   const tableOptions = useMemo<TableOption[]>(() => {

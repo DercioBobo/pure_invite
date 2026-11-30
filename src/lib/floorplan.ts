@@ -63,6 +63,8 @@ export const ZONES: Record<ZoneKind, { name: string; w: number; h: number }> = {
 };
 
 export const isTable = (kind: PlanKind): kind is TableKind => kind in TABLES;
+/** The hosts' table (mesa de honra): nobody from the guest list has to sit there. */
+export const isHostTable = (item: Pick<PlanItem, "kind">) => item.kind === "head";
 
 export const itemName = (item: PlanItem): string => (isTable(item.kind) ? TABLES[item.kind].name : ZONES[item.kind as ZoneKind].name);
 

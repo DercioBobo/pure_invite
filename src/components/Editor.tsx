@@ -15,6 +15,8 @@ import {
   fieldValue,
   parseFile,
   seatsColumn,
+  customUrl,
+  giftsUrl,
   linkKey,
   ownText,
   suggestColumn,
@@ -27,6 +29,7 @@ import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { fieldIcon, ICON_FILLED, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
 import { IconGlyph, WhatsAppLogo } from "./IconGlyph";
 import { eventMapOf, mapUrl } from "@/lib/maps";
+import { countGifts } from "@/lib/giftsDb";
 import { DEFAULT_MESSAGE, waNumber, waUrl } from "@/lib/whatsapp";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
 import { deleteEvent, loadEventDetails, openEvent, renameEvent, type EventDetails } from "@/lib/sync";
@@ -55,6 +58,8 @@ import {
   ChevronRight,
   ListChecks,
   UserCheck,
+  Gift,
+  Link as LinkIcon,
   MapPin,
   Plus,
   Armchair,
@@ -387,7 +392,9 @@ export default function Editor() {
       fields.flatMap((f) => [
         [f.id, f.kind === "qr" ? fieldValue(f, viewRow) || placeholderLink(origin()) : fieldValue(f, viewRow)],
         ...(f.link
-          ? [[linkKey(f.id), viewRow?.[LINK_COLUMN] || placeholderLink(origin())]]
+          ? [[linkKey(f.id), ((l: string) => (f.link === "gifts" ? giftsUrl(l) : l))(viewRow?.[LINK_COLUMN] || placeholderLink(origin()))]]
+          : f.href !== undefined
+            ? [[linkKey(f.id), customUrl(f.href)]]
           : f.map !== undefined
             ? [[linkKey(f.id), mapUrl(f.map)]]
             : f.whatsapp
@@ -411,6 +418,27 @@ export default function Editor() {
     );
     return () => {
       live = false;
+    };
+  }, [account.userId, eventId]);
+
+  // How many gifts the event's list has: «Lista de presentes» is offered once there is one.
+  // Read again when the user comes back to the tab (the list is made on its own page).
+  const [gifts, setGifts] = useState<{ eventId: string; count: number } | null>(null);
+  const giftCount = hasLinks && gifts?.eventId === eventId ? gifts.count : 0;
+  useEffect(() => {
+    if (!account.userId || !eventId) return;
+    let live = true;
+    const read = () =>
+      countGifts(eventId).then(
+        (count) => live && setGifts({ eventId, count }),
+        () => {},
+      );
+    void read();
+    const onVisible = () => document.visibilityState === "visible" && void read();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [account.userId, eventId]);
 
@@ -631,60 +659,56 @@ export default function Editor() {
     });
   };
 
-  /** A text of your choice ("Confirmar presença") with each guest's personal link behind it. */
-  const addLinkField = () => {
+  /**
+   * Link, Local, WhatsApp, custom links and the gift list: their own text with a link behind
+   * it, centred near the bottom, the icon before the text.
+   */
+  const addOwnText = (over: Partial<Field> & Pick<Field, "label" | "text">, place: { w: number; y: number; maxSize?: number; minSize?: number }, notice?: string) => {
     if (!design) return;
-    const w = Math.min(200, design.widthPt * 0.6);
+    const w = Math.min(place.w, design.widthPt * 0.7);
     const h = 24;
     const field = withFieldDefaults({
       id: `f${nextId.current++}`,
-      label: "Link",
-      text: "Confirmar presença",
-      link: true,
       iconMode: "both",
       x: (design.widthPt - w) / 2,
-      y: Math.max(0, design.heightPt - h - 40),
+      y: Math.max(0, Math.min(design.heightPt - h - 28, design.heightPt * place.y)),
       w,
       h,
       fontId: "prata",
-      maxSize: 13,
-      minSize: 8,
+      maxSize: place.maxSize ?? 12,
+      minSize: place.minSize ?? 8,
       color: "#7b2142",
       align: "center",
+      ...over,
     });
     markStep();
     setFields((fs) => [...fs, field]);
     setSelectedId(field.id);
     setCompare("off");
-    setNotice({ kind: "info", text: "Escreva o texto que quiser. No PDF, tocar nele abre a página pessoal de cada convidado." });
+    if (notice) setNotice({ kind: "info", text: notice });
   };
 
+  /** A text of your choice ("Confirmar presença") with each guest's personal link behind it. */
+  const addLinkField = () =>
+    addOwnText(
+      { label: "Link", text: "Confirmar presença", link: true },
+      { w: 200, y: 0.93, maxSize: 13 },
+      "Escreva o texto que quiser. No PDF, tocar nele abre a página pessoal de cada convidado.",
+    );
+
+  /** «Lista de presentes»: opens the guest's own page of the gift list. */
+  const addGiftsField = () =>
+    addOwnText(
+      { label: "Lista de presentes", text: "Lista de presentes", link: "gifts" },
+      { w: 200, y: 0.88 },
+      "No PDF, tocar nele abre a lista de presentes na página de cada convidado, onde escolhe o que oferece.",
+    );
+
+  /** A link of the user's own (website, photos, a video…), with the icon they choose. */
+  const addCustomLinkField = () => addOwnText({ label: "Outro link", text: "Ver mais", href: "" }, { w: 180, y: 0.9 });
+
   /** "Ver no mapa": a text with the venue's map behind it (Google Maps link or address). */
-  const addVenueField = () => {
-    if (!design) return;
-    const w = Math.min(200, design.widthPt * 0.6);
-    const h = 24;
-    const field = withFieldDefaults({
-      id: `f${nextId.current++}`,
-      label: "Local",
-      text: "Ver no mapa",
-      map: eventMap,
-      iconMode: "both",
-      x: (design.widthPt - w) / 2,
-      y: Math.min(design.heightPt - h - 28, design.heightPt * 0.86),
-      w,
-      h,
-      fontId: "prata",
-      maxSize: 12,
-      minSize: 8,
-      color: "#7b2142",
-      align: "center",
-    });
-    markStep();
-    setFields((fs) => [...fs, field]);
-    setSelectedId(field.id);
-    setCompare("off");
-  };
+  const addVenueField = () => addOwnText({ label: "Local", text: "Ver no mapa", map: eventMap }, { w: 200, y: 0.86 });
 
   /** Event settings saved: the name follows, and «Local» elements still without a place get the event's. */
   function onEventSaved(d: EventDetails) {
@@ -700,30 +724,11 @@ export default function Editor() {
 
   /** «Confirmar presença por WhatsApp»: opens a chat with the hosts, the message written for each guest. */
   const addWhatsAppField = () => {
-    if (!design) return;
-    const w = Math.min(230, design.widthPt * 0.7);
-    const h = 24;
     const nameCol = guests ? (suggestColumn("Nome", guests.columns) ?? guests.columns[0]) : "Nome";
-    const field = withFieldDefaults({
-      id: `f${nextId.current++}`,
-      label: "WhatsApp",
-      text: "Confirmar presença por WhatsApp",
-      whatsapp: { phone: "", message: DEFAULT_MESSAGE.replace("{Nome}", `{${nameCol}}`) },
-      iconMode: "both",
-      x: (design.widthPt - w) / 2,
-      y: Math.min(design.heightPt - h - 28, design.heightPt * 0.9),
-      w,
-      h,
-      fontId: "prata",
-      maxSize: 12,
-      minSize: 7,
-      color: "#7b2142",
-      align: "center",
-    });
-    markStep();
-    setFields((fs) => [...fs, field]);
-    setSelectedId(field.id);
-    setCompare("off");
+    addOwnText(
+      { label: "WhatsApp", text: "Confirmar presença por WhatsApp", whatsapp: { phone: "", message: DEFAULT_MESSAGE.replace("{Nome}", `{${nameCol}}`) } },
+      { w: 230, y: 0.9, minSize: 7 },
+    );
   };
 
   /** "Mesa 4": the guest's table, from the list. */
@@ -773,6 +778,14 @@ export default function Editor() {
     },
     { name: "QR code", hint: "Abre a página de cada convidado", icon: <QrCode size={17} />, onPick: addQrField, off: accountOff },
     { name: "Link", hint: "«Confirmar presença», com o link de cada um", icon: <UserCheck size={17} />, onPick: addLinkField, off: accountOff },
+    {
+      name: "Lista de presentes",
+      hint: "Cada convidado escolhe o que oferece",
+      icon: <Gift size={17} />,
+      onPick: addGiftsField,
+      off: accountOff ?? (giftCount ? null : "Depois de criar a lista (menu da conta → Lista de presentes)"),
+    },
+    { name: "Outro link", hint: "Um link seu (site, fotos, vídeo…) com o ícone que quiser", icon: <LinkIcon size={17} />, onPick: addCustomLinkField },
   ];
 
   /** A picture (logo, monogram, photo), the same on every invite. */
@@ -1459,7 +1472,8 @@ export default function Editor() {
                       {fields.map((f) => {
                         const noMap = f.map !== undefined && !f.map.trim();
                         const noPhone = !!f.whatsapp && !waNumber(f.whatsapp.phone);
-                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : (f.kind === "text" && layouts[f.id]?.overflow) || noMap || noPhone;
+                        const noHref = f.href !== undefined && !customUrl(f.href);
+                        const warn = f.kind === "qr" ? Math.min(f.w, f.h) < MIN_QR_PT : (f.kind === "text" && layouts[f.id]?.overflow) || noMap || noPhone || noHref;
                         const rule = f.showIf?.column ? (f.showIf.value ? `«${f.showIf.column}» = ${f.showIf.value}` : `com «${f.showIf.column}»`) : "";
                         const only = rule ? `, só ${rule}` : "";
                         const source =
@@ -1469,6 +1483,10 @@ export default function Editor() {
                               : "Igual em todos"
                             : f.map !== undefined
                               ? "Mapa do local"
+                              : f.link === "gifts"
+                              ? "Lista de presentes de cada um"
+                              : f.href !== undefined
+                              ? customUrl(f.href).replace(/^https?:\/\/(www\.)?/, "")
                               : f.whatsapp
                               ? `WhatsApp ${waNumber(f.whatsapp.phone) ? `+${waNumber(f.whatsapp.phone)}` : ""}`.trim()
                               : f.kind === "qr" || f.link || f.column === LINK_COLUMN
@@ -1493,7 +1511,7 @@ export default function Editor() {
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{f.label}</span>
                                 <span className={`block truncate text-xs ${warn ? "text-danger" : "text-muted"}`}>
-                                  {warn ? (f.kind === "qr" ? "Pequeno demais" : noMap ? "Falta o local no mapa" : noPhone ? "Falta o número de WhatsApp" : "Não cabe na caixa") : source}
+                                  {warn ? (f.kind === "qr" ? "Pequeno demais" : noMap ? "Falta o local no mapa" : noPhone ? "Falta o número de WhatsApp" : noHref ? "Falta o link" : "Não cabe na caixa") : source}
                                 </span>
                               </span>
                             </button>

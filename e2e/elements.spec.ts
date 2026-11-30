@@ -119,7 +119,7 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   // Link: only once the invite is in the account (each guest's link comes from there).
   await expect(await addOption(page, "Link")).toBeDisabled();
   await expect(await addOption(page, "QR code")).toBeDisabled();
-  await expect(elements.getByText("Depois de guardar o convite na conta")).toHaveCount(2);
+  await expect(elements.getByText("Depois de guardar o convite na conta")).toHaveCount(3); // QR, Link, Lista de presentes
 
   // Guests with tables: «Mesa» appears.
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nRui Tembe\t\n");
@@ -159,6 +159,34 @@ test("Mesa and Local elements, and Link only when the invite is in the account",
   await expect(where).toHaveCount(0);
   await expect(page.locator('[data-icon="map"]')).toHaveCount(1);
   await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "");
+  expect(errors).toEqual([]);
+});
+
+test("Outro link: any web address, with the icon of one's choice; the gift list waits for the account", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/criar");
+  await page.getByRole("button", { name: "Usar convite de exemplo" }).click();
+  await goStep(page, "Convite");
+  const elements = page.getByRole("region", { name: "Elementos" });
+
+  await expect(await addOption(page, "Lista de presentes")).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await addElement(page, "Outro link");
+  await expect(page.getByLabel("O que escrever")).toHaveCount(0);
+  await expect(elements.getByText("Falta o link")).toBeVisible();
+  await page.getByLabel("Texto", { exact: true }).fill("Ver as fotos");
+  await page.getByRole("textbox", { name: "Link", exact: true }).fill("noivos.co.mz/fotos");
+  await expect(page.locator("[data-href-open]")).toHaveAttribute("href", "https://noivos.co.mz/fotos");
+  await expect(elements.getByText("noivos.co.mz/fotos")).toBeVisible();
+  await expect(page.locator("[data-field]").last()).toHaveAttribute("data-shows", "Ver as fotos");
+
+  // A chain-link icon to start; any of the others can be chosen.
+  await expect(page.locator('[data-icon="link"]')).toHaveCount(1);
+  await page.getByRole("group", { name: "Escolher ícone" }).getByRole("button", { name: "Fotos" }).click();
+  await expect(page.locator('[data-icon="camera"]')).toHaveCount(1);
+  await expect(page.locator('[data-icon="link"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

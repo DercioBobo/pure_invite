@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CloudCheck, CloudOff, FolderOpen, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
+import { Check, CloudCheck, CloudOff, FolderOpen, Gift, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu, MenuItem, ui } from "./ui";
@@ -196,6 +196,9 @@ export default function TopBar({
                       <p className="truncate px-3 pb-1 pt-0.5 text-xs text-muted">Evento: {eventName}</p>
                       <MenuItem icon={<ListChecks size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}`))}>
                         Respostas dos convidados
+                      </MenuItem>
+                      <MenuItem icon={<Gift size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}/presentes`))}>
+                        Lista de presentes
                       </MenuItem>
                       <MenuItem icon={<Settings2 size={16} />} onClick={() => (close(), onEventDetails())}>
                         Detalhes do evento

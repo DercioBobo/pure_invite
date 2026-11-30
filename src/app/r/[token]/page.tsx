@@ -1,9 +1,11 @@
-import { CalendarDays, MapPin } from "lucide-react";
+import { CalendarDays, ChevronRight, Gift, MapPin } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import RsvpForm from "@/components/RsvpForm";
 import { formatEventDate } from "@/lib/dates";
+import type { GiftsView } from "@/lib/gifts";
 import type { InviteView } from "@/lib/rsvp";
 import { createClient } from "@/lib/supabase/server";
 
@@ -30,8 +32,12 @@ async function Invite({ params }: Pick<PageProps<"/r/[token]">, "params">) {
   const { token } = await params;
   await connection(); // always rendered per request: the answer depends on the database right now
   const supabase = await createClient();
-  const { data } = await supabase.rpc("invite_by_token", { p_token: token });
+  const [{ data }, { data: giftData }] = await Promise.all([
+    supabase.rpc("invite_by_token", { p_token: token }),
+    supabase.rpc("gifts_by_token", { p_token: token }),
+  ]);
   const invite = data as unknown as InviteView | null;
+  const gifts = (giftData as unknown as GiftsView | null)?.gifts ?? [];
 
   if (!invite) {
     return (
@@ -97,6 +103,21 @@ async function Invite({ params }: Pick<PageProps<"/r/[token]">, "params">) {
       </article>
 
       <RsvpForm token={token} invite={invite} />
+
+      {gifts.length > 0 && (
+        <Link href={`/r/${token}/presentes`} className="mt-6 flex items-center gap-4 rounded-3xl bg-paper p-5 shadow-paper transition-colors hover:bg-white" data-gifts-link>
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-wine-soft text-wine">
+            <Gift size={22} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-display text-[21px] font-semibold leading-tight">Lista de presentes</span>
+            <span className="block text-[13px] text-muted">
+              {gifts.some((g) => g.mine > 0) ? "Veja ou mude o que vai oferecer" : "Escolha o que gostaria de oferecer"}
+            </span>
+          </span>
+          <ChevronRight size={20} className="shrink-0 text-wine" />
+        </Link>
+      )}
     </>
   );
 }

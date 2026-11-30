@@ -214,8 +214,23 @@ export function fieldValue(field: Field, row: Record<string, string> | null): st
   return field.text;
 }
 
-/** Link, Local and WhatsApp: they print their own text, with a link behind it (never a column). */
-export const ownText = (f: Pick<Field, "link" | "map" | "whatsapp">) => !!(f.link || f.map !== undefined || f.whatsapp);
+/** Link, Local, WhatsApp, custom links and the gift list: their own text, with a link behind it (never a column). */
+export const ownText = (f: Pick<Field, "link" | "map" | "whatsapp" | "href">) => !!(f.link || f.map !== undefined || f.whatsapp || f.href !== undefined);
+
+/** A custom link as typed: "noivos.co.mz/fotos" → "https://noivos.co.mz/fotos". Empty when it is not a web address. */
+export function customUrl(input: string | undefined): string {
+  const t = (input ?? "").trim();
+  if (!t || /\s/.test(t)) return "";
+  const url = /^https?:\/\//i.test(t) ? t : /^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(t) ? `https://${t}` : "";
+  try {
+    return url && new URL(url).hostname.includes(".") ? url : "";
+  } catch {
+    return "";
+  }
+}
+
+/** The page of the gift list for one guest: their personal link + /presentes. */
+export const giftsUrl = (link: string | undefined) => (link ? `${link.replace(/\/+$/, "")}/presentes` : "");
 
 /** Where a "Link" element's URL is kept in the values of one invite. */
 export const linkKey = (id: string) => `${id}:link`;
@@ -224,7 +239,9 @@ export function valuesFor(fields: Field[], row: Record<string, string> | null): 
   const out: Record<string, string> = {};
   for (const f of fields) {
     out[f.id] = fieldValue(f, row);
-    if (f.link) out[linkKey(f.id)] = row?.[LINK_COLUMN] ?? "";
+    if (f.link === "gifts") out[linkKey(f.id)] = giftsUrl(row?.[LINK_COLUMN]);
+    else if (f.link) out[linkKey(f.id)] = row?.[LINK_COLUMN] ?? "";
+    else if (f.href !== undefined) out[linkKey(f.id)] = customUrl(f.href);
     else if (f.map !== undefined) out[linkKey(f.id)] = mapUrl(f.map);
     else if (f.whatsapp) out[linkKey(f.id)] = waUrl(f.whatsapp, row);
   }

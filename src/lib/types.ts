@@ -45,9 +45,12 @@ export interface Field {
   lineHeight: number;
   /**
    * Text only: a "Link" element. Its own text ("Confirmar presença") is drawn, and the
-   * guest's personal link is behind it (clickable in the PDF).
+   * guest's personal link is behind it (clickable in the PDF). "gifts": the guest's own
+   * page of the gift list (their link + /presentes).
    */
-  link?: boolean;
+  link?: boolean | "gifts";
+  /** Text only: a link of the user's own (any https address), the same on every invite. */
+  href?: string;
   /**
    * Text only: a "Local" element. Its own text is drawn with the venue's map behind it,
    * the same on every invite. A pasted link, or an address searched on Google Maps.

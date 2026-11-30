@@ -23,12 +23,18 @@ test("room plan: template, tables linked to the guest list, editing, export and 
   await expect(plan(page).locator('[data-template="list"]')).toContainText("3 mesas");
   await plan(page).locator('[data-template="classic"]').click();
   await expect(plan(page).locator('[data-plan-item][data-kind="round"]')).toHaveCount(12);
-  await expect(plan(page).locator("[data-plan-seats]")).toHaveAttribute("data-plan-seats", "126");
+  await expect(plan(page).locator("[data-plan-seats]")).toHaveAttribute("data-plan-seats", "120"); // the mesa de honra is for the hosts
 
   // Each table shows its people out of its chairs: "João e Marta" count as 2.
   await expect(tableAt(page, "1")).toHaveAttribute("data-plan-count", "3/10");
   await expect(tableAt(page, "2")).toHaveAttribute("data-plan-count", "5/10");
   await expect(tableAt(page, "7")).toHaveAttribute("data-plan-count", "0/10");
+
+  // The mesa de honra is the hosts' table: no count, no guests needed.
+  const head = plan(page).locator('[data-plan-item][data-kind="head"]');
+  await expect(head).not.toHaveAttribute("data-plan-count", /./);
+  await head.click();
+  await expect(plan(page).locator("[data-host-table]")).toContainText("A mesa dos anfitriões");
 
   // Fewer chairs than people: the table turns red and the summary says so.
   await tableAt(page, "2").click();
