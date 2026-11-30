@@ -1,2 +1,3 @@
-﻿Fonts in this folder are from Google Fonts (github.com/google/fonts) and are licensed
-under the SIL Open Font License 1.1: Great Vibes, Parisienne, Prata, Lato.
+Fonts in this folder are from Google Fonts (github.com/google/fonts) and are licensed
+under the SIL Open Font License 1.1: Great Vibes, Parisienne, Prata, Lato, Allura, Alex Brush,
+Pinyon Script, Sacramento, Pacifico, Amatic SC, Marcellus, DM Serif Display, Abril Fatface, Poppins.

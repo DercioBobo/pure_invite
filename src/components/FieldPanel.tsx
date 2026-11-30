@@ -116,25 +116,31 @@ function ColourPicker({ value, onChange }: { value: string; onChange: (c: string
 
 function FontPicker({ value, sample, onChange }: { value: string; sample: string; onChange: (id: string) => void }) {
   const text = sample.trim().slice(0, 18) || "Maria";
+  const kinds = [...new Set(FONTS.map((f) => f.kind))];
   return (
-    <div role="radiogroup" aria-label="Tipo de letra" className="grid grid-cols-1 gap-1.5">
-      {FONTS.map((f) => (
-        <button
-          key={f.id}
-          type="button"
-          role="radio"
-          aria-checked={value === f.id}
-          aria-label={f.label}
-          onClick={() => onChange(f.id)}
-          className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors ${
-            value === f.id ? "border-wine bg-wine-soft" : "border-hairline bg-white hover:border-ink/20"
-          }`}
-        >
-          <span className="truncate text-[20px] leading-tight text-ink" style={{ fontFamily: `"${f.css}"` }}>
-            {text}
-          </span>
-          <span className="shrink-0 text-[11px] text-muted">{f.label}</span>
-        </button>
+    <div role="radiogroup" aria-label="Tipo de letra" className="max-h-[340px] space-y-3 overflow-y-auto overscroll-contain rounded-xl pr-1">
+      {kinds.map((kind) => (
+        <div key={kind} className="space-y-1.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{kind}</p>
+          {FONTS.filter((f) => f.kind === kind).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="radio"
+              aria-checked={value === f.id}
+              aria-label={f.label}
+              onClick={() => onChange(f.id)}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-1.5 text-left transition-colors ${
+                value === f.id ? "border-wine bg-wine-soft" : "border-hairline bg-white hover:border-ink/20"
+              }`}
+            >
+              <span className="truncate text-[19px] leading-tight text-ink" style={{ fontFamily: `"${f.css}"` }}>
+                {text}
+              </span>
+              <span className="shrink-0 text-[11px] text-muted">{f.label}</span>
+            </button>
+          ))}
+        </div>
       ))}
     </div>
   );
@@ -264,7 +270,7 @@ export default function FieldPanel({
             O que escrever
             <select
               value={field.column ?? ""}
-              onChange={(e) => onChange({ column: e.target.value || null })}
+              onChange={(e) => onChange({ column: e.target.value || null, ...(e.target.value ? { fixed: undefined } : {}) })}
               className={`${ui.input} mt-1.5`}
             >
               <option value="">Texto igual em todos os convites</option>
@@ -280,9 +286,9 @@ export default function FieldPanel({
         )}
         {!mapped && (
           <label className={ui.label}>
-            {columns || own ? "Texto" : "Texto de exemplo"}
+            {columns || own || field.fixed ? "Texto" : "Texto de exemplo"}
             <input value={field.text} onChange={(e) => onChange({ text: e.target.value })} className={`${ui.input} mt-1.5`} />
-            {!columns && !own && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
+            {!columns && !own && !field.fixed && <span className={`${ui.hint} mt-1.5 block font-normal`}>Depois de juntar os convidados, escolha a coluna com os nomes.</span>}
           </label>
         )}
         {isVenue && (

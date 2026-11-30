@@ -1,6 +1,8 @@
 "use client";
 
 import { FolderOpen, Sparkles, Upload } from "lucide-react";
+import type { Design, Field, FontSet } from "@/lib/types";
+import TemplateGallery from "./TemplateGallery";
 import { ui } from "./ui";
 
 /** First screen: what the app does, and the two ways to start. */
@@ -11,6 +13,9 @@ export default function Welcome({
   onUpload,
   onSample,
   onOpenEvents,
+  fonts,
+  fontsReady,
+  onTemplate,
 }: {
   loading: boolean;
   dragOver: boolean;
@@ -18,6 +23,9 @@ export default function Welcome({
   onUpload: () => void;
   onSample: () => void;
   onOpenEvents: () => void;
+  fonts: FontSet;
+  fontsReady: boolean;
+  onTemplate: (design: Design & { pageCount: number }, texts?: Omit<Field, "id">[]) => void;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-6 py-10 text-center">
@@ -52,6 +60,12 @@ export default function Welcome({
         )}
       </div>
       {loading && <p className="mt-3 text-xs text-muted">A carregar…</p>}
+
+      <section className="mt-12 w-full" aria-label="Modelos">
+        <h2 className="font-display text-2xl font-semibold text-ink">Ou comece por um modelo</h2>
+        <p className="mb-5 mt-1 text-sm text-muted">Escolha um e mude depois os textos, as letras e o lugar de cada coisa.</p>
+        <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={onTemplate} />
+      </section>
 
       <ol className="mt-14 grid w-full gap-6 text-left sm:grid-cols-3">
         {[

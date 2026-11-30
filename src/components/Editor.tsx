@@ -65,6 +65,7 @@ import {
   Armchair,
   FileDown,
   FileText,
+  LayoutTemplate,
   LoaderCircle,
   MousePointerClick,
   PanelLeftClose,
@@ -82,6 +83,7 @@ import {
 import TopBar, { STEPS, Wordmark, type Step } from "./TopBar";
 import { GroupTitle, Segmented, ui } from "./ui";
 import Welcome from "./Welcome";
+import TemplateGallery from "./TemplateGallery";
 import { downloadBytes, guestTemplateWorkbook, XLSX_MIME } from "@/lib/template";
 import { EventDetailsDialog, OpenEventDialog } from "./EventDialogs";
 import { useAccountSync } from "./useAccountSync";
@@ -93,7 +95,7 @@ import Modal from "./Modal";
 import ProjectSwitcher from "./ProjectSwitcher";
 
 type CompareMode = "off" | "overlay" | "difference";
-type Dialog = "import" | "generate" | "event" | "open" | "rename" | "delete-project" | null;
+type Dialog = "import" | "generate" | "event" | "open" | "rename" | "delete-project" | "templates" | null;
 type Row = Record<string, string>;
 type ProjectData = Omit<SavedProject, "version" | "savedAt">;
 type SaveState = { kind: "idle" } | { kind: "saved"; at: number } | { kind: "error" };
@@ -1001,14 +1003,14 @@ export default function Editor() {
   function withNameMapping(fs: Field[], columns: string[], nameCol?: string): Field[] {
     const col = nameCol ?? suggestColumn("Nome", columns) ?? columns[0];
     let next = fs.map((f) => {
-      if (f.kind !== "text" || ownText(f)) return f;
+      if (f.kind !== "text" || ownText(f) || f.fixed) return f;
       const column = f.column && (columns.includes(f.column) || f.column === LINK_COLUMN) ? f.column : suggestColumn(f.label, columns);
       return column === f.column ? f : { ...f, column };
     });
     // Texts for the table or the number of people don't show the name: they don't count here.
     const extra = new Set([tableColumn(columns), seatsColumn(columns)].filter((c): c is string => !!c && c !== col));
     if (!col || next.some((f) => f.kind === "text" && f.column && f.column !== LINK_COLUMN && !extra.has(f.column))) return next;
-    const firstText = next.find((f) => f.kind === "text" && !f.column && !ownText(f));
+    const firstText = next.find((f) => f.kind === "text" && !f.column && !ownText(f) && !f.fixed);
     if (firstText) return next.map((f) => (f.id === firstText.id ? { ...f, column: col } : f));
     if (!design) return next;
     const w = Math.min(240, design.widthPt * 0.7);
@@ -1150,6 +1152,27 @@ export default function Editor() {
     }
   }
 
+  /** A standard template, or one the team added in the admin area. */
+  function openTemplate(d: Design & { pageCount: number }, texts?: Omit<Field, "id">[]) {
+    setNotice(null);
+    // The previous template's elements go; the user's own (QR, links, images…) stay.
+    const kept = fields.filter((f) => !f.fromTemplate);
+    let next = [...kept, ...(texts ?? []).map((t) => withFieldDefaults({ ...t, id: `f${nextId.current++}` }))];
+    // A name element of the user's own wins over the template's.
+    if (texts?.length && kept.some((f) => isNameSource(f) || (f.kind === "text" && !f.column && !ownText(f) && f.label === "Nome"))) {
+      next = next.filter((f) => !(f.fromTemplate && !f.fixed));
+    }
+    if (guests) next = withNameMapping(next, guests.columns, guests.columns.includes(listNameColumn) ? listNameColumn : undefined);
+    markStep();
+    setFields(next);
+    setSelectedId(null);
+    setDesign(d);
+    setStep("design");
+    setOutput(null);
+    setCompare("off");
+    setDialog(null);
+  }
+
   async function loadSample() {
     setNotice(null);
     try {
@@ -1288,7 +1311,7 @@ export default function Editor() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-linen text-ink">
+    <div className="flex h-screen flex-col overflow-hidden bg-linen text-ink">
       <TopBar
         hasDesign={!!design}
         step={step}
@@ -1400,7 +1423,7 @@ export default function Editor() {
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
+            <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
               {step === "design" && (
                 <>
                   <section className="space-y-2" aria-label="Design">
@@ -1424,9 +1447,14 @@ export default function Editor() {
                     {design.kind !== "pdf" && (
                       <p className={ui.hint}>Para imprimir mais nítido, use o convite em PDF.</p>
                     )}
-                    <button onClick={loadSample} disabled={!fontsReady} className="text-[13px] text-muted underline-offset-2 hover:text-ink hover:underline">
-                      Usar o convite de exemplo
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button onClick={() => setDialog("templates")} className={`${ui.ghost} px-2.5`} data-open-templates>
+                        <LayoutTemplate size={15} /> Modelos
+                      </button>
+                      <button onClick={loadSample} disabled={!fontsReady} className="text-[13px] text-muted underline-offset-2 hover:text-ink hover:underline">
+                        Usar o convite de exemplo
+                      </button>
+                    </div>
                   </section>
 
                   <section className="space-y-3 border-t border-hairline pt-4" aria-label="Elementos">
@@ -1781,6 +1809,9 @@ export default function Editor() {
               onUpload={() => fileRef.current?.click()}
               onSample={loadSample}
               onOpenEvents={() => setDialog("open")}
+              fonts={fonts}
+              fontsReady={fontsReady}
+              onTemplate={openTemplate}
             />
           ) : (
             <div
@@ -1978,7 +2009,7 @@ export default function Editor() {
                 <X size={18} />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="relative min-h-0 flex-1 overflow-y-auto">
               <FieldPanel
                 field={selected}
                 layout={layouts[selected.id]}
@@ -2095,6 +2126,16 @@ export default function Editor() {
       )}
       {dialog === "event" && eventId && (
         <EventDetailsDialog eventId={eventId} onClose={() => setDialog(null)} onSaved={onEventSaved} />
+      )}
+      {dialog === "templates" && (
+        <Modal
+          title="Modelos"
+          description="Troca o design do convite. Os elementos que já pôs ficam onde estão."
+          onClose={() => setDialog(null)}
+          wide
+        >
+          <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={openTemplate} compact />
+        </Modal>
       )}
       {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />}
       {dialog === "generate" && design && guests && (

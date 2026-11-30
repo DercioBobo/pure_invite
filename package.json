@@ -12,6 +12,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "test:db": "node scripts/test-db.mjs",
+    "admin": "node scripts/make-admin.mjs",
     "db:types": "supabase gen types --lang typescript --remote > src/lib/supabase/database.types.ts"
   },
   "dependencies": {

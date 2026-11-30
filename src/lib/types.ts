@@ -76,6 +76,13 @@ export interface Field {
    * Absent = on every invite.
    */
   showIf?: { column: string; value: string } | null;
+  /**
+   * Text only: a text of the invitation itself (a template's title, date, place…). It is never
+   * linked to a guest-list column automatically; the user can still pick one in the panel.
+   */
+  fixed?: boolean;
+  /** Came with a template: choosing another template replaces these elements. */
+  fromTemplate?: boolean;
 }
 
 /** Defaults for options added after the first version (old saves lack them). */

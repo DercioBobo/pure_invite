@@ -1,8 +1,10 @@
 "use client";
 
-import { Check, CloudCheck, CloudOff, FolderOpen, Gift, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
+import { Check, CloudCheck, CloudOff, FolderOpen, Gift, LayoutTemplate, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { isAdmin } from "@/lib/remoteTemplates";
 import { Menu, MenuItem, ui } from "./ui";
 import type { SyncStatus } from "./useAccountSync";
 
@@ -108,6 +110,15 @@ export default function TopBar({
 }) {
   const linked = !!userId && !!eventId;
   const router = useRouter();
+  // The admin area is only offered to accounts in public.admins.
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (userId) isAdmin().then((a) => live && setAdmin(a));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-6 border-b border-hairline bg-paper px-5">
@@ -208,6 +219,11 @@ export default function TopBar({
                   <MenuItem icon={<FolderOpen size={16} />} onClick={() => (close(), onOpenEvents())}>
                     Os meus eventos
                   </MenuItem>
+                  {admin && (
+                    <MenuItem icon={<LayoutTemplate size={16} />} onClick={() => (close(), router.push("/admin/modelos"))}>
+                      Administração: modelos
+                    </MenuItem>
+                  )}
                   {linked && (
                     <MenuItem icon={<Unlink size={16} />} onClick={() => (close(), onUnlink())}>
                       Desligar da conta

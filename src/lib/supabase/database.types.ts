@@ -39,6 +39,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      admins: {
+        Row: { added_at: string; user_id: string }
+        Insert: { added_at?: string; user_id: string }
+        Update: { added_at?: string; user_id?: string }
+        Relationships: []
+      }
       designs: {
         Row: {
           created_at: string
@@ -450,6 +456,54 @@ export type Database = {
           },
         ]
       }
+      templates: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string | null
+          height_pt: number
+          id: string
+          kind: string
+          name: string
+          published: boolean
+          sort_order: number
+          storage_path: string
+          thumb_path: string | null
+          updated_at: string
+          width_pt: number
+        }
+        Insert: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          height_pt: number
+          id?: string
+          kind: string
+          name: string
+          published?: boolean
+          sort_order?: number
+          storage_path: string
+          thumb_path?: string | null
+          updated_at?: string
+          width_pt: number
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          height_pt?: number
+          id?: string
+          kind?: string
+          name?: string
+          published?: boolean
+          sort_order?: number
+          storage_path?: string
+          thumb_path?: string | null
+          updated_at?: string
+          width_pt?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -457,6 +511,7 @@ export type Database = {
     Functions: {
       gifts_by_token: { Args: { p_token: string }; Returns: Json }
       invite_by_token: { Args: { p_token: string }; Returns: Json }
+      is_admin: { Args: never; Returns: boolean }
       pick_gift: {
         Args: { p_gift_id: string; p_quantity: number; p_token: string }
         Returns: Json

@@ -59,17 +59,29 @@ export async function designFromPdfBytes(bytes: Uint8Array, name: string): Promi
 /** Reads an uploaded file, checks it by its first bytes (not the extension) and measures it. */
 export async function loadDesign(file: File): Promise<Design & { pageCount: number }> {
   if (file.size > MAX_BYTES) throw new Error("O ficheiro tem mais de 20 MB.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  return designFromBytes(new Uint8Array(await file.arrayBuffer()), file.name);
+}
+
+/** A PDF, PNG or JPG already in memory (a template, say), checked by its first bytes. */
+export async function designFromBytes(bytes: Uint8Array, name: string): Promise<Design & { pageCount: number }> {
   const kind = sniff(bytes);
   if (!kind) throw new Error("Formato não suportado. Use PDF, PNG ou JPG.");
 
-  if (kind === "pdf") return designFromPdfBytes(bytes, file.name);
+  if (kind === "pdf") return designFromPdfBytes(bytes, name);
 
   const bmp = await getBitmap(bytes);
   const ratio = bmp.width / bmp.height;
   const widthPt = ratio >= 1 ? A5_LONG_PT : A5_LONG_PT * ratio;
   const heightPt = ratio >= 1 ? A5_LONG_PT / ratio : A5_LONG_PT;
-  return { kind, name: file.name, bytes, pageIndex: 0, widthPt, heightPt, pageCount: 1 };
+  return { kind, name, bytes, pageIndex: 0, widthPt, heightPt, pageCount: 1 };
+}
+
+/** A small PNG of the design, for galleries. */
+export async function designThumbnail(design: Design, widthPx = 360): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  // renderDesign scales by the screen's pixel ratio; undo it so the file has the size asked for.
+  await renderDesign(design, canvas, widthPx / design.widthPt / (window.devicePixelRatio || 1));
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
 }
 
 const tasks = new WeakMap<HTMLCanvasElement, RenderTask>();

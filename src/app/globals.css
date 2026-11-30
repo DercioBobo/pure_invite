@@ -71,6 +71,67 @@ input[type="radio"] {
   font-display: swap;
 }
 
+@font-face {
+  font-family: "PI Allura";
+  src: url("/fonts/Allura-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Alex Brush";
+  src: url("/fonts/AlexBrush-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Pinyon Script";
+  src: url("/fonts/PinyonScript-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Sacramento";
+  src: url("/fonts/Sacramento-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Pacifico";
+  src: url("/fonts/Pacifico-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Amatic SC";
+  src: url("/fonts/AmaticSC-Bold.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Marcellus";
+  src: url("/fonts/Marcellus-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI DM Serif Display";
+  src: url("/fonts/DMSerifDisplay-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Abril Fatface";
+  src: url("/fonts/AbrilFatface-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Poppins Light";
+  src: url("/fonts/Poppins-Light.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Poppins";
+  src: url("/fonts/Poppins-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "PI Poppins SemiBold";
+  src: url("/fonts/Poppins-SemiBold.ttf") format("truetype");
+  font-display: swap;
+}
+
 /* The settings panel slides in when a field is selected. */
 @keyframes pi-slide-in {
   from {
