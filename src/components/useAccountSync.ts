@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GuestList } from "@/lib/guests";
 import { createClient } from "@/lib/supabase/client";
-import { createEvent, fetchLinkTokens, saveDesign, syncGuests } from "@/lib/sync";
+import { createEvent, fetchLinkTokens, saveDesign, syncGuests, type EventDetails } from "@/lib/sync";
 import type { Design, Field } from "@/lib/types";
 
 export type SyncStatus =
@@ -102,15 +102,17 @@ export function useAccountSync({ restored, eventId, setEventId, design, fields, 
 
   /** First save: creates the event in the account, then uploads everything. */
   const saveToAccount = useCallback(
-    async (name: string) => {
+    async (name: string, details?: Partial<EventDetails> | null): Promise<boolean> => {
       setStatus({ kind: "syncing" });
       try {
-        const id = await createEvent(name);
+        const id = await createEvent(name, details);
         latest.current = { ...latest.current, eventId: id };
         setEventId(id);
         await syncNow();
+        return true;
       } catch (e) {
         setStatus({ kind: "error", message: (e as Error).message });
+        return false;
       }
     },
     [setEventId, syncNow],

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { draftOf, emptyDraft, giftKind, giftRow, hostTaken, type GiftDraft, type GiftKind, type HostGift } from "@/lib/gifts";
 import { addGift, deleteGift, loadGifts, removePick, updateGift } from "@/lib/giftsDb";
 import { createClient } from "@/lib/supabase/client";
-import { Shell } from "./Dashboard";
+import { Shell } from "./AppShell";
 import Modal from "./Modal";
 import { Segmented, ui } from "./ui";
 
@@ -62,14 +62,15 @@ export default function GiftsManager({ eventId }: { eventId: string }) {
   }
 
   const back = (
-    <Link href={`/evento/${eventId}`} className={ui.ghost}>
+    <Link href={`/evento/${eventId}/respostas`} className={ui.ghost}>
       <ListChecks size={16} /> Respostas
     </Link>
   );
+  const toEvent = { href: `/evento/${eventId}`, label: "Evento" };
 
   if (data === undefined || signedIn === undefined) {
     return (
-      <Shell title="Lista de presentes">
+      <Shell title="Lista de presentes" back={toEvent}>
         <p className="flex items-center justify-center gap-2 py-32 text-muted">
           <LoaderCircle size={18} className="animate-spin" /> A carregar a lista…
         </p>
@@ -82,8 +83,8 @@ export default function GiftsManager({ eventId }: { eventId: string }) {
         <div className="mx-auto mt-24 max-w-sm rounded-3xl bg-paper p-8 text-center shadow-paper">
           <h1 className="font-display text-[28px] font-semibold">{signedIn ? "Evento não encontrado" : "Entre para ver a lista"}</h1>
           <p className={`${ui.hint} mt-2`}>{signedIn ? "Este evento não existe ou pertence a outra conta." : "A lista de presentes fica na conta de quem criou o evento."}</p>
-          <Link href={signedIn ? "/criar" : "/entrar"} className={`${ui.primary} mt-6`}>
-            {signedIn ? "Voltar ao editor" : "Entrar"}
+          <Link href={signedIn ? "/eventos" : "/entrar"} className={`${ui.primary} mt-6`}>
+            {signedIn ? "Os meus eventos" : "Entrar"}
           </Link>
         </div>
       </Shell>
@@ -102,7 +103,7 @@ export default function GiftsManager({ eventId }: { eventId: string }) {
     });
 
   return (
-    <Shell title="Lista de presentes" actions={back}>
+    <Shell title="Lista de presentes" back={toEvent} actions={back}>
       <div className="mx-auto w-full max-w-3xl px-6 py-10">
         <h1 className="font-display text-[40px] font-semibold leading-tight">{data.eventName}</h1>
         <p className="mt-1 text-sm text-muted">

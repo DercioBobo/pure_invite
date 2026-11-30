@@ -1,6 +1,7 @@
 "use client";
 
 import { FolderOpen, Sparkles, Upload } from "lucide-react";
+import type { TemplateCategory } from "@/lib/standardTemplates";
 import type { Design, Field, FontSet } from "@/lib/types";
 import TemplateGallery from "./TemplateGallery";
 import { ui } from "./ui";
@@ -16,6 +17,8 @@ export default function Welcome({
   fonts,
   fontsReady,
   onTemplate,
+  templateCategory,
+  eventLabel,
 }: {
   loading: boolean;
   dragOver: boolean;
@@ -26,13 +29,29 @@ export default function Welcome({
   fonts: FontSet;
   fontsReady: boolean;
   onTemplate: (design: Design & { pageCount: number }, texts?: Omit<Field, "id">[]) => void;
+  /** Templates for the event's kind come first. */
+  templateCategory?: TemplateCategory | "all";
+  /** The event being prepared (from «Novo evento»), to greet it by name. */
+  eventLabel?: string | null;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-6 py-10 text-center">
-      <h1 className="font-display text-[44px] font-semibold leading-[1.05] text-ink sm:text-[56px]">Um design, todos os nomes.</h1>
-      <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
-        Traga o seu convite e a lista de convidados. Nós escrevemos o nome de cada pessoa e criamos um PDF para cada uma.
-      </p>
+      {eventLabel ? (
+        <>
+          <p className="text-sm font-medium text-wine">{eventLabel}</p>
+          <h1 className="mt-2 font-display text-[40px] font-semibold leading-[1.05] text-ink sm:text-[48px]">Agora, o design do convite</h1>
+          <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
+            Escolha um modelo e mude os textos, ou traga o seu próprio design.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 className="font-display text-[44px] font-semibold leading-[1.05] text-ink sm:text-[56px]">Um design, todos os nomes.</h1>
+          <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-muted">
+            Traga o seu convite e a lista de convidados. Nós escrevemos o nome de cada pessoa e criamos um PDF para cada uma.
+          </p>
+        </>
+      )}
 
       <button
         type="button"
@@ -64,7 +83,7 @@ export default function Welcome({
       <section className="mt-12 w-full" aria-label="Modelos">
         <h2 className="font-display text-2xl font-semibold text-ink">Ou comece por um modelo</h2>
         <p className="mb-5 mt-1 text-sm text-muted">Escolha um e mude depois os textos, as letras e o lugar de cada coisa.</p>
-        <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={onTemplate} />
+        <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={onTemplate} initialCategory={templateCategory} />
       </section>
 
       <ol className="mt-14 grid w-full gap-6 text-left sm:grid-cols-3">

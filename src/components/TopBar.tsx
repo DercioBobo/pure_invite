@@ -1,11 +1,10 @@
 "use client";
 
-import { Check, CloudCheck, CloudOff, FolderOpen, Gift, LayoutTemplate, ListChecks, LoaderCircle, LogOut, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
+import { Check, CloudCheck, CloudOff, Gift, House, LayoutGrid, ListChecks, LoaderCircle, Redo2, Settings2, Undo2, Unlink, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { isAdmin } from "@/lib/remoteTemplates";
-import { Menu, MenuItem, ui } from "./ui";
+import AccountMenu from "./AccountMenu";
+import { MenuItem, ui } from "./ui";
 import type { SyncStatus } from "./useAccountSync";
 
 export type Step = "design" | "guests" | "generate";
@@ -79,7 +78,6 @@ export default function TopBar({
   sync,
   onSaveToAccount,
   onRetrySync,
-  onOpenEvents,
   onEventDetails,
   onUnlink,
   localOnly,
@@ -104,29 +102,24 @@ export default function TopBar({
   sync: SyncStatus;
   onSaveToAccount: () => void;
   onRetrySync: () => void;
-  onOpenEvents: () => void;
   onEventDetails: () => void;
   onUnlink: () => void;
   /** Unlinked on purpose («Desligar da conta»): not saved to the account by itself. */
   localOnly: boolean;
-  onSignOut: () => void;
+  onSignOut?: () => void;
 }) {
   const linked = !!userId && !!eventId;
   const router = useRouter();
-  // The admin area is only offered to accounts in public.admins.
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => {
-    let live = true;
-    if (userId) isAdmin().then((a) => live && setAdmin(a));
-    return () => {
-      live = false;
-    };
-  }, [userId]);
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-6 border-b border-hairline bg-paper px-5">
       <div className="flex items-center gap-2">
         <Wordmark />
+        {userId && (
+          <Link href="/eventos" className={ui.icon} title="Os meus eventos" aria-label="Os meus eventos">
+            <LayoutGrid size={18} />
+          </Link>
+        )}
         {projectSwitcher && (
           <>
             <span className="mx-1 h-6 w-px bg-hairline" aria-hidden />
@@ -194,60 +187,35 @@ export default function TopBar({
         {userId === undefined ? (
           <span className="h-9 w-9" />
         ) : !userId ? (
-          <Link href="/entrar" className={ui.ghost} title="Entre para guardar os eventos na sua conta e receber respostas dos convidados">
+          <Link href={hasDesign ? "/entrar?next=/criar" : "/entrar"} className={ui.ghost} title="Entre para guardar os eventos na sua conta e receber respostas dos convidados">
             Entrar
           </Link>
         ) : (
-          <Menu
-            label="Conta"
-            triggerProps={{ "data-account": email ?? "", className: "rounded-full" }}
-            trigger={
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-wine text-sm font-semibold uppercase text-white">
-                {(email ?? "?").slice(0, 1)}
-              </span>
+          <AccountMenu email={email} onSignOut={onSignOut}>
+            {(close) =>
+              linked ? (
+                <>
+                  <p className="truncate px-3 pb-1 pt-0.5 text-xs text-muted">Evento: {eventName}</p>
+                  <MenuItem icon={<House size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}`))}>
+                    Página do evento
+                  </MenuItem>
+                  <MenuItem icon={<ListChecks size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}/respostas`))}>
+                    Respostas dos convidados
+                  </MenuItem>
+                  <MenuItem icon={<Gift size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}/presentes`))}>
+                    Lista de presentes
+                  </MenuItem>
+                  <MenuItem icon={<Settings2 size={16} />} onClick={() => (close(), onEventDetails())}>
+                    Detalhes do evento
+                  </MenuItem>
+                  <MenuItem icon={<Unlink size={16} />} onClick={() => (close(), onUnlink())}>
+                    Desligar da conta
+                  </MenuItem>
+                  <div className="my-1.5 border-t border-hairline" />
+                </>
+              ) : null
             }
-          >
-            {(close) => (
-              <>
-                <div className="border-b border-hairline px-3 pb-2.5 pt-1.5">
-                  <p className="text-xs text-muted">Entrou como</p>
-                  <p className="truncate text-sm font-medium">{email}</p>
-                </div>
-                <div className="pt-1.5">
-                  {linked && (
-                    <>
-                      <p className="truncate px-3 pb-1 pt-0.5 text-xs text-muted">Evento: {eventName}</p>
-                      <MenuItem icon={<ListChecks size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}`))}>
-                        Respostas dos convidados
-                      </MenuItem>
-                      <MenuItem icon={<Gift size={16} />} onClick={() => (close(), router.push(`/evento/${eventId}/presentes`))}>
-                        Lista de presentes
-                      </MenuItem>
-                      <MenuItem icon={<Settings2 size={16} />} onClick={() => (close(), onEventDetails())}>
-                        Detalhes do evento
-                      </MenuItem>
-                    </>
-                  )}
-                  <MenuItem icon={<FolderOpen size={16} />} onClick={() => (close(), onOpenEvents())}>
-                    Os meus eventos
-                  </MenuItem>
-                  {admin && (
-                    <MenuItem icon={<LayoutTemplate size={16} />} onClick={() => (close(), router.push("/admin/modelos"))}>
-                      Administração: modelos
-                    </MenuItem>
-                  )}
-                  {linked && (
-                    <MenuItem icon={<Unlink size={16} />} onClick={() => (close(), onUnlink())}>
-                      Desligar da conta
-                    </MenuItem>
-                  )}
-                  <MenuItem icon={<LogOut size={16} />} onClick={() => (close(), onSignOut())}>
-                    Sair
-                  </MenuItem>
-                </div>
-              </>
-            )}
-          </Menu>
+          </AccountMenu>
         )}
       </div>
     </header>

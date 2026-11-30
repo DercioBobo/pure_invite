@@ -47,7 +47,7 @@ test.afterAll(async () => {
 async function signIn(page: Page) {
   const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
   if (error) throw error;
-  await page.goto(`/auth/confirm?token_hash=${data.properties.hashed_token}&type=magiclink`);
+  await page.goto(`/auth/confirm?token_hash=${data.properties.hashed_token}&type=magiclink&next=/criar`);
   await expect(page.locator(`[data-account="${email}"]`)).toBeVisible();
 }
 
@@ -85,8 +85,10 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   const { data: events } = await admin.from("events").select("id, name").eq("owner_id", userId);
   expect(events).toHaveLength(1);
   const eventId = events![0].id;
-  const { count: guestCount } = await admin.from("guests").select("id", { count: "exact", head: true }).eq("event_id", eventId);
-  expect(guestCount).toBe(3);
+  // The guests follow within a couple of seconds (changes are sent 2 s after the last one).
+  await expect
+    .poll(async () => (await admin.from("guests").select("id", { count: "exact", head: true }).eq("event_id", eventId)).count, { timeout: 30_000 })
+    .toBe(3);
   // The QR code added after saving reaches the account too.
   await expect
     .poll(async () => {

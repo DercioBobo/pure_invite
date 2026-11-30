@@ -4,20 +4,126 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { endOfDayIso, formatEventDate, fromLocalInput, toDateInput, toLocalInput } from "@/lib/dates";
 import { deleteEvent, listEvents, loadEventDetails, saveEventDetails, type EventDetails, type EventSummary } from "@/lib/sync";
+import { EVENT_TYPES } from "@/lib/eventTypes";
+import { forgetEvent } from "@/lib/storage";
 import Modal, { btn } from "./Modal";
 
-const TYPES: [string, string][] = [
-  ["wedding", "Casamento"],
-  ["birthday", "Aniversário"],
-  ["anniversary", "Bodas / aniversário de casamento"],
-  ["graduation", "Graduação"],
-  ["baptism", "Batizado"],
-  ["baby_shower", "Chá de bebé"],
-  ["corporate", "Empresa / gala"],
-  ["other", "Outro"],
-];
-
 const input = "mt-1 w-full rounded-xl border border-hairline px-2.5 py-1.5 text-sm";
+
+/** Trims the texts and keeps the settings consistent, before saving. */
+export function cleanDetails(d: EventDetails): EventDetails {
+  return {
+    ...d,
+    name: d.name.trim() || "O meu evento",
+    venue_name: d.venue_name?.trim() || null,
+    venue_address: d.venue_address?.trim() || null,
+    map_url: d.map_url?.trim() || null,
+    settings: { ...d.settings, max_companions: d.settings.allow_companions ? Math.max(1, d.settings.max_companions) : 0 },
+  };
+}
+
+export const mapLinkOk = (url: string | null | undefined) => !url?.trim() || /^https:\/\//.test(url.trim());
+
+/** The event's name, type, date, place, deadline and what guests are asked. */
+export function EventDetailsFields({ d, onChange }: { d: EventDetails; onChange: (d: EventDetails) => void }) {
+  const set = (patch: Partial<EventDetails>) => onChange({ ...d, ...patch });
+  const setSettings = (patch: Partial<EventDetails["settings"]>) => onChange({ ...d, settings: { ...d.settings, ...patch } });
+  const mapOk = mapLinkOk(d.map_url);
+  return (
+    <div className="space-y-4">
+      <label className="block text-xs text-muted">
+        Nome do evento
+        <input value={d.name} onChange={(e) => set({ name: e.target.value })} className={input} maxLength={200} />
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block text-xs text-muted">
+          Tipo
+          <select value={d.type} onChange={(e) => set({ type: e.target.value })} className={`${input} bg-white`}>
+            {EVENT_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs text-muted">
+          Data e hora (Maputo)
+          <input
+            type="datetime-local"
+            value={toLocalInput(d.starts_at)}
+            onChange={(e) => set({ starts_at: fromLocalInput(e.target.value) })}
+            className={input}
+          />
+        </label>
+      </div>
+      <label className="block text-xs text-muted">
+        Local
+        <input
+          value={d.venue_name ?? ""}
+          placeholder="ex.: Jardim Tunduru"
+          onChange={(e) => set({ venue_name: e.target.value })}
+          className={input}
+          maxLength={200}
+        />
+      </label>
+      <label className="block text-xs text-muted">
+        Morada
+        <input value={d.venue_address ?? ""} onChange={(e) => set({ venue_address: e.target.value })} className={input} maxLength={500} />
+      </label>
+      <label className="block text-xs text-muted">
+        Link do mapa (Google Maps ou OpenStreetMap)
+        <input
+          value={d.map_url ?? ""}
+          placeholder="https://maps.app.goo.gl/…"
+          onChange={(e) => set({ map_url: e.target.value })}
+          className={`${input} ${mapOk ? "" : "border-red-400"}`}
+        />
+        {!mapOk && <span className="text-danger">O link tem de começar por https://</span>}
+      </label>
+
+      <div className="space-y-2 rounded-lg bg-linen/60 p-3">
+        <label className="block text-xs text-muted">
+          Responder até (inclusive)
+          <input
+            type="date"
+            value={toDateInput(d.rsvp_deadline)}
+            onChange={(e) => set({ rsvp_deadline: endOfDayIso(e.target.value) })}
+            className={input}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={d.settings.allow_companions}
+            onChange={(e) => setSettings({ allow_companions: e.target.checked, max_companions: e.target.checked ? Math.max(1, d.settings.max_companions) : 0 })}
+          />
+          Convidados podem trazer acompanhantes
+        </label>
+        {d.settings.allow_companions && (
+          <label className="ml-6 block text-xs text-muted">
+            Máximo por convite
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={d.settings.max_companions}
+              onChange={(e) => setSettings({ max_companions: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })}
+              className={`${input} w-24`}
+            />
+          </label>
+        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={d.settings.ask_dietary} onChange={(e) => setSettings({ ask_dietary: e.target.checked })} />
+          Perguntar restrições alimentares
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={d.settings.ask_message} onChange={(e) => setSettings({ ask_message: e.target.checked })} />
+          Deixar uma mensagem aos anfitriões
+        </label>
+      </div>
+    </div>
+  );
+}
 
 /** Name, date, venue, deadline and RSVP options of the event in the account. */
 export function EventDetailsDialog({
@@ -37,25 +143,12 @@ export function EventDetailsDialog({
     loadEventDetails(eventId).then(setD, (e: Error) => setError(e.message));
   }, [eventId]);
 
-  const set = (patch: Partial<EventDetails>) => setD((cur) => (cur ? { ...cur, ...patch } : cur));
-  const setSettings = (patch: Partial<EventDetails["settings"]>) =>
-    setD((cur) => (cur ? { ...cur, settings: { ...cur.settings, ...patch } } : cur));
-
-  const mapOk = !d?.map_url || /^https:\/\//.test(d.map_url);
-
   async function save() {
     if (!d) return;
     setSaving(true);
     setError(null);
     try {
-      const clean: EventDetails = {
-        ...d,
-        name: d.name.trim() || "O meu evento",
-        venue_name: d.venue_name?.trim() || null,
-        venue_address: d.venue_address?.trim() || null,
-        map_url: d.map_url?.trim() || null,
-        settings: { ...d.settings, max_companions: d.settings.allow_companions ? Math.max(1, d.settings.max_companions) : 0 },
-      };
+      const clean = cleanDetails(d);
       await saveEventDetails(eventId, clean);
       onSaved(clean);
       onClose();
@@ -75,7 +168,7 @@ export function EventDetailsDialog({
           <button className={btn.ghost} onClick={onClose}>
             Cancelar
           </button>
-          <button className={btn.primary} disabled={!d || saving || !mapOk} onClick={save}>
+          <button className={btn.primary} disabled={!d || saving || !mapLinkOk(d.map_url)} onClick={save}>
             {saving ? "A guardar…" : "Guardar"}
           </button>
         </>
@@ -86,96 +179,7 @@ export function EventDetailsDialog({
       ) : (
         <div className="space-y-4">
           <p className="text-xs text-muted">Aparecem na página onde os convidados respondem.</p>
-          <label className="block text-xs text-muted">
-            Nome do evento
-            <input value={d.name} onChange={(e) => set({ name: e.target.value })} className={input} maxLength={200} />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs text-muted">
-              Tipo
-              <select value={d.type} onChange={(e) => set({ type: e.target.value })} className={`${input} bg-white`}>
-                {TYPES.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-xs text-muted">
-              Data e hora (Maputo)
-              <input
-                type="datetime-local"
-                value={toLocalInput(d.starts_at)}
-                onChange={(e) => set({ starts_at: fromLocalInput(e.target.value) })}
-                className={input}
-              />
-            </label>
-          </div>
-          <label className="block text-xs text-muted">
-            Local
-            <input
-              value={d.venue_name ?? ""}
-              placeholder="ex.: Jardim Tunduru"
-              onChange={(e) => set({ venue_name: e.target.value })}
-              className={input}
-              maxLength={200}
-            />
-          </label>
-          <label className="block text-xs text-muted">
-            Morada
-            <input value={d.venue_address ?? ""} onChange={(e) => set({ venue_address: e.target.value })} className={input} maxLength={500} />
-          </label>
-          <label className="block text-xs text-muted">
-            Link do mapa (Google Maps ou OpenStreetMap)
-            <input
-              value={d.map_url ?? ""}
-              placeholder="https://maps.app.goo.gl/…"
-              onChange={(e) => set({ map_url: e.target.value })}
-              className={`${input} ${mapOk ? "" : "border-red-400"}`}
-            />
-            {!mapOk && <span className="text-danger">O link tem de começar por https://</span>}
-          </label>
-
-          <div className="space-y-2 rounded-lg bg-linen/60 p-3">
-            <label className="block text-xs text-muted">
-              Responder até (inclusive)
-              <input
-                type="date"
-                value={toDateInput(d.rsvp_deadline)}
-                onChange={(e) => set({ rsvp_deadline: endOfDayIso(e.target.value) })}
-                className={input}
-              />
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={d.settings.allow_companions}
-                onChange={(e) => setSettings({ allow_companions: e.target.checked, max_companions: e.target.checked ? Math.max(1, d.settings.max_companions) : 0 })}
-              />
-              Convidados podem trazer acompanhantes
-            </label>
-            {d.settings.allow_companions && (
-              <label className="ml-6 block text-xs text-muted">
-                Máximo por convite
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={d.settings.max_companions}
-                  onChange={(e) => setSettings({ max_companions: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })}
-                  className={`${input} w-24`}
-                />
-              </label>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={d.settings.ask_dietary} onChange={(e) => setSettings({ ask_dietary: e.target.checked })} />
-              Perguntar restrições alimentares
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={d.settings.ask_message} onChange={(e) => setSettings({ ask_message: e.target.checked })} />
-              Deixar uma mensagem aos anfitriões
-            </label>
-          </div>
+          <EventDetailsFields d={d} onChange={setD} />
           {error && <p className="text-sm text-danger">{error}</p>}
         </div>
       )}
@@ -206,6 +210,7 @@ export function OpenEventDialog({
     setDeleting(true);
     try {
       await deleteEvent(ev.id);
+      await forgetEvent(ev.id).catch(() => {});
       setEvents((list) => list?.filter((e) => e.id !== ev.id) ?? null);
       setConfirming(null);
     } catch (e) {

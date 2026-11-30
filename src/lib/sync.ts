@@ -30,7 +30,10 @@ export interface EventDetails {
 export interface EventSummary {
   id: string;
   name: string;
+  type: string;
   starts_at: string | null;
+  rsvp_deadline: string | null;
+  venue_name: string | null;
   updated_at: string;
 }
 
@@ -52,8 +55,18 @@ export async function currentUserId(): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
-export async function createEvent(name: string): Promise<string> {
-  const { data, error } = await db().from("events").insert({ name: name.slice(0, 200) || "O meu evento" }).select("id").single();
+/** Creates an event in the account, with whatever details are already known. */
+export async function createEvent(name: string, details?: Partial<EventDetails> | null): Promise<string> {
+  const { settings, ...rest } = details ?? {};
+  const { data, error } = await db()
+    .from("events")
+    .insert({
+      ...rest,
+      ...(settings ? { settings: { ...DEFAULT_SETTINGS, ...settings } as unknown as Json } : {}),
+      name: (name.trim() || rest.name?.trim() || "O meu evento").slice(0, 200),
+    })
+    .select("id")
+    .single();
   if (error?.message.includes("event_limit")) {
     throw new Error("A sua conta já tem 2 eventos. Apague um em «Os meus eventos» para guardar este.");
   }
@@ -82,7 +95,7 @@ export async function saveEventDetails(eventId: string, d: EventDetails): Promis
 export async function listEvents(): Promise<EventSummary[]> {
   const { data, error } = await db()
     .from("events")
-    .select("id, name, starts_at, updated_at")
+    .select("id, name, type, starts_at, rsvp_deadline, venue_name, updated_at")
     .order("updated_at", { ascending: false })
     .limit(100);
   if (error) fail("Não foi possível listar os eventos", error);
@@ -166,22 +179,7 @@ export async function openEvent(eventId: string): Promise<{
   const { data: event, error: e1 } = await supabase.from("events").select("guest_columns").eq("id", eventId).single();
   if (e1 || !event) fail("Não foi possível abrir o evento", e1);
 
-  let design: Design | null = null;
-  let fields: Field[] = [];
-  const { data: d } = await supabase.from("designs").select("*").eq("event_id", eventId).maybeSingle();
-  if (d?.storage_path) {
-    const { data: blob, error } = await supabase.storage.from("designs").download(d.storage_path);
-    if (error || !blob) fail("Não foi possível descarregar o design", error);
-    design = {
-      kind: d.kind as Design["kind"],
-      name: d.file_name ?? "design",
-      bytes: new Uint8Array(await blob.arrayBuffer()),
-      pageIndex: d.page_index,
-      widthPt: Number(d.width_pt),
-      heightPt: Number(d.height_pt),
-    };
-    fields = (d.fields as unknown as Field[]).map(withFieldDefaults);
-  }
+  const { design, fields } = await loadEventDesign(eventId);
 
   const rows: Record<string, string>[] = [];
   const ids: string[] = [];
@@ -201,6 +199,26 @@ export async function openEvent(eventId: string): Promise<{
   }
   const guests = rows.length ? withIds({ columns: event.guest_columns, rows, ids }) : null;
   return { design, fields, guests };
+}
+
+/** The event's design file and its elements (null when no design was chosen yet). */
+export async function loadEventDesign(eventId: string): Promise<{ design: Design | null; fields: Field[] }> {
+  const supabase = db();
+  const { data: d } = await supabase.from("designs").select("*").eq("event_id", eventId).maybeSingle();
+  if (!d?.storage_path) return { design: null, fields: [] };
+  const { data: blob, error } = await supabase.storage.from("designs").download(d.storage_path);
+  if (error || !blob) fail("Não foi possível descarregar o design", error);
+  return {
+    design: {
+      kind: d.kind as Design["kind"],
+      name: d.file_name ?? "design",
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      pageIndex: d.page_index,
+      widthPt: Number(d.width_pt),
+      heightPt: Number(d.height_pt),
+    },
+    fields: (d.fields as unknown as Field[]).map(withFieldDefaults),
+  };
 }
 
 /** Each guest's personal link token, creating invites as needed (server derives the tokens). */

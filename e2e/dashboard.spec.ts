@@ -88,7 +88,7 @@ test("live answers, filters, manual answer, links, WhatsApp and Excel export", a
   await asGuest.rpc("submit_rsvp", { p_token: t("João Silva"), p_response: "no" });
   await asGuest.rpc("submit_rsvp", { p_token: t("Marta Conceição"), p_response: "maybe" });
 
-  await page.goto(`/evento/${eventId}`);
+  await page.goto(`/evento/${eventId}/respostas`);
   await expect(page.getByRole("heading", { name: "Casamento Ana & João" })).toBeVisible();
   await people(page, 3);
   await expect(page.getByText("3 de 4 convites responderam")).toBeVisible();
@@ -157,7 +157,7 @@ test("live answers, filters, manual answer, links, WhatsApp and Excel export", a
 
 test("another account cannot see the event's answers", async ({ page }) => {
   await signIn(page, stranger.email);
-  await page.goto(`/evento/${eventId}`);
+  await page.goto(`/evento/${eventId}/respostas`);
   await expect(page.getByText("Evento não encontrado")).toBeVisible();
   await expect(page.getByText("Ana Machava")).toHaveCount(0);
 });

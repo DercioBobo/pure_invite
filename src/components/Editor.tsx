@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode, PointerEvent as ReactPointerEvent } from "react";
 import { designFromPdfBytes, loadDesign, renderDesign, renderPdf } from "@/lib/design";
@@ -29,11 +30,13 @@ import { snapMove, snapResize, type Guides } from "@/lib/snap";
 import { fieldIcon, ICON_FILLED, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconName } from "@/lib/icons";
 import { IconGlyph, WhatsAppLogo } from "./IconGlyph";
 import { eventMapOf, mapUrl } from "@/lib/maps";
+import { eventType } from "@/lib/eventTypes";
 import { countGifts } from "@/lib/giftsDb";
 import { DEFAULT_MESSAGE, waNumber, waUrl } from "@/lib/whatsapp";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
 import { deleteEvent, loadEventDetails, openEvent, renameEvent, type EventDetails } from "@/lib/sync";
 import {
+  MAX_PROJECTS,
   ProjectLimitError,
   clearProject,
   createProject,
@@ -118,7 +121,12 @@ function formatSavedAt(at: number) {
   return d.toDateString() === new Date().toDateString() ? `às ${time}` : `em ${d.toLocaleDateString("pt-PT")} às ${time}`;
 }
 
-export default function Editor() {
+/**
+ * `openEventId`: an event of the account to open (from «Os meus eventos» or the event's page),
+ * on `openAtStep` when given.
+ */
+export default function Editor({ openEventId, openAtStep }: { openEventId?: string; openAtStep?: Step } = {}) {
+  const router = useRouter();
   const [fonts, setFonts] = useState<FontSet>({});
   const [design, setDesign] = useState<Design | null>(null);
   const [fields, setFields] = useState<Field[]>([]);
@@ -152,6 +160,10 @@ export default function Editor() {
   const [localOnly, setLocalOnly] = useState(false);
   /** The invitation the automatic first save to the account was tried for. */
   const autoSaveTried = useRef<string | null>(null);
+  /** Details from «Novo evento» while the invite is not in an account yet. */
+  const [localDetails, setLocalDetails] = useState<Partial<EventDetails> | null>(null);
+  /** The event asked for in the address, until it is open. */
+  const openRequest = useRef(openEventId ?? null);
   /** The open project's name (also the event's name once saved to the account). */
   const [eventName, setEventName] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
@@ -255,6 +267,7 @@ export default function Editor() {
     setPreviewIndex(project?.previewIndex ?? 0);
     setEventId(project?.eventId ?? null);
     setLocalOnly(!!project?.localOnly);
+    setLocalDetails(project?.details ?? null);
     autoSaveTried.current = null;
     setEventName(name);
     setSelectedId(null);
@@ -311,10 +324,10 @@ export default function Editor() {
   // Save fields and guests 1 s after the last change.
   useEffect(() => {
     if (!restored) return;
-    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName, floorPlan, localOnly };
+    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName, floorPlan, localOnly, details: localDetails };
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flushSave, 1000);
-  }, [fields, guests, floorPlan, previewIndex, eventId, eventName, localOnly, restored, flushSave]);
+  }, [fields, guests, floorPlan, previewIndex, eventId, eventName, localOnly, localDetails, restored, flushSave]);
 
   // Save straight away when the tab is hidden or closed; warn if a save is still pending.
   useEffect(() => {
@@ -415,13 +428,21 @@ export default function Editor() {
   // Each guest's own link exists once the invite is saved in the account.
   const hasLinks = !!(account.userId && eventId);
   // The venue from the account event's settings, for «Local» (only while that event is open here).
-  const [eventVenue, setEventVenue] = useState<{ eventId: string; map: string } | null>(null);
-  const eventMap = hasLinks && eventVenue?.eventId === eventId ? eventVenue.map : "";
+  const [eventVenue, setEventVenue] = useState<{ eventId: string; map: string; type?: string } | null>(null);
+  const accountEvent = hasLinks && eventVenue?.eventId === eventId ? eventVenue : null;
+  // Before the account, the place typed in «Novo evento» serves the same purpose.
+  const eventMap = accountEvent
+    ? accountEvent.map
+    : localDetails
+      ? eventMapOf({ map_url: localDetails.map_url ?? null, venue_name: localDetails.venue_name ?? null, venue_address: localDetails.venue_address ?? null })
+      : "";
+  /** The kind of event, to show the templates that suit it first. */
+  const eventTypeId = accountEvent?.type ?? localDetails?.type ?? null;
   useEffect(() => {
     if (!account.userId || !eventId) return;
     let live = true;
     loadEventDetails(eventId).then(
-      (d) => live && setEventVenue({ eventId, map: eventMapOf(d) }),
+      (d) => live && setEventVenue({ eventId, map: eventMapOf(d), type: d.type }),
       () => {},
     );
     return () => {
@@ -455,21 +476,50 @@ export default function Editor() {
 
   async function saveToAccount() {
     if (!design) return;
-    const name = eventName || design.name.replace(/\.[^.]+$/, "") || "O meu evento";
+    const name = eventName || localDetails?.name || design.name.replace(/\.[^.]+$/, "") || "O meu evento";
     setProjectName(name);
     setLocalOnly(false);
-    await account.saveToAccount(name);
+    if (await account.saveToAccount(name, localDetails)) setLocalDetails(null);
   }
 
   // Signed in, the invite goes to the account by itself as soon as it has a design: one place
   // where the work is saved, no button to remember. Tried once per invitation; if it fails
   // (the account already has 2 events, no connection…) the top bar offers to try again.
   useEffect(() => {
-    if (!restored || !account.userId || !design || eventId || localOnly || !projectId) return;
+    if (!restored || !account.userId || !design || eventId || localOnly || !projectId || openRequest.current) return;
     if (autoSaveTried.current === projectId) return;
     autoSaveTried.current = projectId;
     void saveToAccount();
   });
+
+  // /criar?evento=…: open that event of the account (once signed in and the browser's work is read).
+  const openStarted = useRef(false);
+  const lastOpenProp = useRef(`${openEventId}|${openAtStep}`);
+  useEffect(() => {
+    // Arriving again (the editor stays mounted between pages) with another event or step to open.
+    const key = `${openEventId}|${openAtStep}`;
+    if (!openEventId || key === lastOpenProp.current) return;
+    lastOpenProp.current = key;
+    openRequest.current = openEventId;
+    openStarted.current = false;
+  }, [openEventId, openAtStep]);
+  useEffect(() => {
+    const id = openRequest.current;
+    if (!id || openStarted.current || !restored || account.userId === undefined) return;
+    openStarted.current = true;
+    window.history.replaceState(null, "", "/criar");
+    const done = () => {
+      openRequest.current = null;
+    };
+    if (!account.userId) return done(); // signed out: the event is not reachable here
+    if (id === eventId) {
+      if (openAtStep) setStep(openAtStep);
+      return done();
+    }
+    void openFromAccount(id, openAtStep ?? "design").finally(done);
+    // openFromAccount is a plain function (new each render); the refs say whether to run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restored, account.userId, eventId, openEventId, openAtStep]);
 
   /** Renames the open project (and its event in the account, if linked). */
   function setProjectName(name: string) {
@@ -481,7 +531,7 @@ export default function Editor() {
     if (account.userId && eventId) void renameEvent(eventId, clean).catch(() => {});
   }
 
-  async function openFromAccount(id: string) {
+  async function openFromAccount(id: string, step: Step = "generate") {
     // Already open in the other invitation? Just switch to it.
     for (const p of projects) {
       if (p.id === projectId) continue;
@@ -489,26 +539,43 @@ export default function Editor() {
       if (other.project?.eventId === id) {
         setDialog(null);
         await switchProject(p.id);
+        setStep(step);
         return;
       }
     }
-    if (
-      eventId !== id &&
-      (design || guests) &&
-      !window.confirm(`Abrir este evento em «${eventName ?? "este convite"}»? O que está aberto agora é substituído (se estiver na conta, continua guardado lá).`)
-    )
-      return;
+    // What is open now is replaced. That loses nothing when it is in the account (saved there
+    // first) or empty. Work only in this browser moves aside to a new invitation if there is room.
+    const unsaved = eventId !== id && !eventId && !!(design || guests || fields.length);
+    if (eventId && eventId !== id) {
+      await flushSave();
+      await account.syncNow().catch(() => {});
+    }
+    if (unsaved) {
+      if (projects.length < MAX_PROJECTS) {
+        await flushSave();
+        const created = await createProject();
+        setProjects(created.projects);
+        projectIdRef.current = created.activeId;
+        setProjectId(created.activeId);
+      } else if (
+        !window.confirm(`Abrir este evento em «${eventName ?? "este convite"}»? O que está aberto agora só está neste navegador e é substituído.`)
+      ) {
+        return;
+      }
+    }
     setDialog(null);
     setNotice({ kind: "info", text: "A abrir o evento…" });
     try {
       const [r, details] = await Promise.all([openEvent(id), loadEventDetails(id)]);
+      if (projectIdRef.current) await saveDesign(projectIdRef.current, r.design);
       const loaded = loadIntoEditor(
         { version: 1, savedAt: Date.now(), fields: r.fields, guests: r.guests, guestImport: null, previewIndex: 0, eventId: id },
         r.design,
         details.name,
       );
       setProjectName(details.name);
-      setStep("generate");
+      setEventVenue({ eventId: id, map: eventMapOf(details), type: details.type });
+      setStep(r.design ? step : "design");
       account.markSynced(id, r.design, loaded.fields, loaded.guests);
       setNotice({ kind: "info", text: `Evento «${details.name}» aberto.` });
     } catch (e) {
@@ -735,7 +802,7 @@ export default function Editor() {
     setProjectName(d.name);
     if (!eventId) return;
     const map = eventMapOf(d);
-    setEventVenue({ eventId, map });
+    setEventVenue({ eventId, map, type: d.type });
     if (map && fields.some((f) => f.map !== undefined && !f.map.trim())) {
       markStep();
       setFields((fs) => fs.map((f) => (f.map !== undefined && !f.map.trim() ? { ...f, map } : f)));
@@ -1340,7 +1407,11 @@ export default function Editor() {
             projects={projects}
             activeId={projectId}
             onSwitch={(id) => void switchProject(id)}
-            onNew={() => void newProject()}
+            onNew={() => {
+              // Signed in, a new invitation is a new event of the account: its guided start.
+              if (account.userId) void flushSave().then(() => router.push("/eventos/novo"));
+              else void newProject();
+            }}
             onRename={() => {
               setRenameValue(eventName ?? "");
               setDialog("rename");
@@ -1364,11 +1435,9 @@ export default function Editor() {
         sync={account.status}
         onSaveToAccount={saveToAccount}
         onRetrySync={() => void account.syncNow()}
-        onOpenEvents={() => setDialog("open")}
         onEventDetails={() => setDialog("event")}
         onUnlink={unlinkFromAccount}
         localOnly={localOnly}
-        onSignOut={() => void account.signOut()}
       />
 
       {notice && (
@@ -1666,13 +1735,13 @@ export default function Editor() {
                     <p className="text-[13px] font-semibold text-ink">Link pessoal e respostas</p>
                     {account.userId && eventId ? (
                       <>
-                        <a href={`/evento/${eventId}`} className={`${ui.secondary} w-full`}>
+                        <a href={`/evento/${eventId}/respostas`} className={`${ui.secondary} w-full`}>
                           <Send size={16} /> Enviar por WhatsApp
                         </a>
                         <p className={ui.hint}>
                           Cada convidado recebe uma mensagem com o seu link, onde diz se vem. As respostas chegam a «Respostas».
                         </p>
-                        <a href={`/evento/${eventId}`} className={`${ui.ghost} w-full`}>
+                        <a href={`/evento/${eventId}/respostas`} className={`${ui.ghost} w-full`}>
                           <ListChecks size={16} /> Ver respostas
                         </a>
                         <button
@@ -1837,6 +1906,8 @@ export default function Editor() {
               fonts={fonts}
               fontsReady={fontsReady}
               onTemplate={openTemplate}
+              templateCategory={eventTypeId ? eventType(eventTypeId).category : undefined}
+              eventLabel={eventTypeId || localDetails ? eventName : null}
             />
           ) : (
             <div
@@ -2159,10 +2230,16 @@ export default function Editor() {
           onClose={() => setDialog(null)}
           wide
         >
-          <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={openTemplate} compact />
+          <TemplateGallery
+            fonts={fonts}
+            fontsReady={fontsReady}
+            onPick={openTemplate}
+            compact
+            initialCategory={eventTypeId ? eventType(eventTypeId).category : undefined}
+          />
         </Modal>
       )}
-      {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={openFromAccount} />}
+      {dialog === "open" && <OpenEventDialog currentEventId={eventId} onClose={() => setDialog(null)} onOpen={(id) => void openFromAccount(id)} />}
       {dialog === "generate" && design && guests && (
         <GenerateDialog
           design={design}

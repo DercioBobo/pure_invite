@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import Dashboard from "@/components/Dashboard";
+import EventHub from "@/components/EventHub";
 
-export const metadata: Metadata = { title: "Respostas · Pure Invite", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Evento · Pure Invite", robots: { index: false, follow: false } };
 
-/** The host's live view of guests' answers for one event. */
-export default function EventAnswersPage({ params }: PageProps<"/evento/[eventId]">) {
+/** One event of the host: when and where, the answers so far, and the way to each part. */
+export default function EventPage({ params }: PageProps<"/evento/[eventId]">) {
   return (
     <Suspense fallback={<div className="min-h-screen bg-linen" />}>
       <WithParams params={params} />
@@ -15,5 +15,5 @@ export default function EventAnswersPage({ params }: PageProps<"/evento/[eventId
 
 async function WithParams({ params }: Pick<PageProps<"/evento/[eventId]">, "params">) {
   const { eventId } = await params;
-  return <Dashboard eventId={eventId} />;
+  return <EventHub eventId={eventId} />;
 }

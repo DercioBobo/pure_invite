@@ -28,6 +28,6 @@ export default function SignInPage({ searchParams }: PageProps<"/entrar">) {
 }
 
 async function FormFromParams({ searchParams }: Pick<PageProps<"/entrar">, "searchParams">) {
-  const { erro } = await searchParams;
-  return <SignInForm linkError={erro === "link"} />;
+  const { erro, next } = await searchParams;
+  return <SignInForm linkError={erro === "link"} next={typeof next === "string" ? next : undefined} />;
 }

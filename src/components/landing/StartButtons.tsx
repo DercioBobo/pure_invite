@@ -30,7 +30,7 @@ export default function StartButtons({ size = "lg" }: { size?: "lg" | "md" }) {
           <span className="text-sm text-muted">«{resume}» está guardado neste navegador.</span>
         </>
       ) : (
-        <Link href="/criar" className={`${ui.primary} ${big}`}>
+        <Link href="/eventos/novo" className={`${ui.primary} ${big}`}>
           Criar convites <ArrowRight size={18} />
         </Link>
       )}

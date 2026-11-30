@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   Check,
   CircleHelp,
   Copy,
@@ -38,7 +37,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchLinkTokens } from "@/lib/sync";
 import { downloadBytes, XLSX_MIME } from "@/lib/template";
 import Modal from "./Modal";
-import { Wordmark } from "./TopBar";
+import { Shell } from "./AppShell";
 import { Menu, MenuItem, ui } from "./ui";
 
 const COLORS = { yes: "#7b2142", maybe: "#a8834a", no: "#b9aeb2", none: "#e7e0dc" } as const;
@@ -147,7 +146,7 @@ export default function Dashboard({ eventId }: { eventId: string }) {
 
   if (data === undefined || signedIn === undefined) {
     return (
-      <Shell>
+      <Shell title="Respostas" back={{ href: `/evento/${eventId}`, label: "Evento" }}>
         <p className="flex items-center justify-center gap-2 py-32 text-muted">
           <LoaderCircle size={18} className="animate-spin" /> A carregar as respostas…
         </p>
@@ -157,14 +156,14 @@ export default function Dashboard({ eventId }: { eventId: string }) {
 
   if (data === null) {
     return (
-      <Shell>
+      <Shell title="Respostas">
         <div className="mx-auto mt-24 max-w-sm rounded-3xl bg-paper p-8 text-center shadow-paper">
           <h1 className="font-display text-[28px] font-semibold">{signedIn ? "Evento não encontrado" : "Entre para ver as respostas"}</h1>
           <p className={`${ui.hint} mt-2`}>
             {signedIn ? "Este evento não existe ou pertence a outra conta." : "As respostas dos convidados ficam na conta de quem criou o evento."}
           </p>
-          <Link href={signedIn ? "/criar" : "/entrar"} className={`${ui.primary} mt-6`}>
-            {signedIn ? "Voltar ao editor" : "Entrar"}
+          <Link href={signedIn ? "/eventos" : "/entrar"} className={`${ui.primary} mt-6`}>
+            {signedIn ? "Os meus eventos" : "Entrar"}
           </Link>
         </div>
       </Shell>
@@ -185,6 +184,8 @@ export default function Dashboard({ eventId }: { eventId: string }) {
 
   return (
     <Shell
+      title="Respostas"
+      back={{ href: `/evento/${eventId}`, label: data.event.name.length > 28 ? "Evento" : data.event.name }}
       actions={
         <>
         <Link href={`/evento/${eventId}/presentes`} className={ui.ghost}>
@@ -451,22 +452,5 @@ export default function Dashboard({ eventId }: { eventId: string }) {
         </div>
       )}
     </Shell>
-  );
-}
-
-/** The page frame of an event's pages (Respostas, Lista de presentes). */
-export function Shell({ children, actions, title = "Respostas" }: { children: React.ReactNode; actions?: React.ReactNode; title?: string }) {
-  return (
-    <div className="min-h-screen bg-linen text-ink">
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-5 border-b border-hairline bg-paper px-5">
-        <Wordmark />
-        <Link href="/criar" className={ui.ghost}>
-          <ArrowLeft size={16} /> Editor
-        </Link>
-        <span className="font-display text-[22px] font-semibold text-ink/80">{title}</span>
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
-      </header>
-      {children}
-    </div>
   );
 }

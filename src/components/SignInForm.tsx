@@ -18,7 +18,7 @@ function explain(error: { code?: string; status?: number; message: string }): st
 }
 
 /** `linkError`: the visitor arrived from an expired or already-used sign-in link. */
-export default function SignInForm({ linkError = false }: { linkError?: boolean }) {
+export default function SignInForm({ linkError = false, next }: { linkError?: boolean; next?: string }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<State>(
     linkError ? { kind: "error", text: "O link expirou ou já foi usado. Peça um novo." } : { kind: "idle" },
@@ -29,6 +29,11 @@ export default function SignInForm({ linkError = false }: { linkError?: boolean 
     const value = email.trim();
     if (!value) return;
     setState({ kind: "sending" });
+    // Where the email's link should lead back to (read by /auth/confirm in this browser).
+    document.cookie =
+      next && next.startsWith("/") && !next.startsWith("//")
+        ? `pi_next=${encodeURIComponent(next)}; path=/; max-age=3600; samesite=lax`
+        : "pi_next=; path=/; max-age=0";
     const { error } = await createClient().auth.signInWithOtp({
       email: value,
       options: { emailRedirectTo: `${window.location.origin}/auth/confirm` },

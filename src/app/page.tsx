@@ -62,7 +62,7 @@ export default function Home() {
             <Link href="/entrar" className={ui.ghost}>
               Entrar
             </Link>
-            <Link href="/criar" className={ui.primary}>
+            <Link href="/eventos/novo" className={ui.primary}>
               Criar convites
             </Link>
           </div>
@@ -207,7 +207,7 @@ export default function Home() {
                 Experimente com o nosso convite de exemplo, ou traga já o seu design.
               </p>
             </div>
-            <Link href="/criar" className="inline-flex items-center gap-2 rounded-xl bg-paper px-6 py-3.5 text-base font-semibold text-wine transition-colors hover:bg-white">
+            <Link href="/eventos/novo" className="inline-flex items-center gap-2 rounded-xl bg-paper px-6 py-3.5 text-base font-semibold text-wine transition-colors hover:bg-white">
               Criar convites
             </Link>
           </div>

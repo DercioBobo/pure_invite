@@ -3,6 +3,7 @@
 // Each invitation is a "project" with its own slot: project:<id> (fields, guests…) and
 // design:<id> (the design file, stored apart so a large PDF is written only when it
 // changes). The index lists the projects and which one is open.
+import type { EventDetails } from "./sync";
 import { createStore, del, delMany, get, getMany, set, type UseStore } from "idb-keyval";
 import type { GuestList, RawTable } from "./guests";
 import type { FloorPlan } from "./floorplan";
@@ -32,6 +33,8 @@ export interface SavedProject {
   eventName?: string | null;
   /** The host chose «Desligar da conta»: stays only in this browser, not saved to the account by itself. */
   localOnly?: boolean;
+  /** Details from «Novo evento» (type, date, place…), kept here until the event is in an account. */
+  details?: Partial<EventDetails> | null;
   /** The room plan (tables, dance floor…), if one was started. */
   floorPlan?: FloorPlan | null;
 }
@@ -132,7 +135,7 @@ export async function loadWorkspace(): Promise<{
 }
 
 /** Front page: the open project's name and whether it has any work yet. */
-export async function peekActive(): Promise<{ name: string; hasWork: boolean; count: number } | null> {
+export async function peekActive(): Promise<{ name: string; hasWork: boolean; count: number; eventId?: string | null; localOnly?: boolean } | null> {
   const existing = await get("projects", db());
   if (!isIndex(existing)) {
     const [p, d] = await getMany(["project", "design"], db());
@@ -142,7 +145,13 @@ export async function peekActive(): Promise<{ name: string; hasWork: boolean; co
   const meta = existing.projects.find((p) => p.id === existing.activeId) ?? existing.projects[0];
   if (!meta) return null;
   const { project, design } = await loadProjectData(meta.id);
-  return { name: meta.name, hasWork: !!design || !!project?.fields.length, count: existing.projects.length };
+  return {
+    name: meta.name,
+    hasWork: !!design || !!project?.fields.length,
+    count: existing.projects.length,
+    eventId: project?.eventId ?? null,
+    localOnly: !!project?.localOnly,
+  };
 }
 
 export async function saveProject(id: string, p: Omit<SavedProject, "version" | "savedAt">): Promise<number> {
@@ -202,4 +211,16 @@ export async function deleteProject(id: string): Promise<{ projects: ProjectMeta
 /** Empties a project (design, texts, guests) but keeps it. */
 export async function clearProject(id: string): Promise<void> {
   await delMany([projectKey(id), designKey(id)], db());
+}
+
+/**
+ * After an event is deleted from the account: invitations in this browser that were linked to
+ * it stay here, only in this browser (and are not saved to the account again by themselves).
+ */
+export async function forgetEvent(eventId: string): Promise<void> {
+  const index = await readIndex();
+  for (const meta of index.projects) {
+    const { project } = await loadProjectData(meta.id);
+    if (project?.eventId === eventId) await set(projectKey(meta.id), { ...project, eventId: null, localOnly: true }, db());
+  }
 }

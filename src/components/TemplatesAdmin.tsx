@@ -16,7 +16,7 @@ import {
 import { CATEGORIES, CATEGORY_LABEL, STANDARD_TEMPLATES, type TemplateCategory } from "@/lib/standardTemplates";
 import { createClient } from "@/lib/supabase/client";
 import type { Design } from "@/lib/types";
-import { Shell } from "./Dashboard";
+import { Shell } from "./AppShell";
 import Modal from "./Modal";
 import { ui } from "./ui";
 

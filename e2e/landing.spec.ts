@@ -18,7 +18,11 @@ test("the front page explains the idea and leads to the editor", async ({ page }
   await page.getByText("Os convidados precisam de instalar alguma coisa?").click();
   await expect(page.getByText(/Sem conta e sem app\./).first()).toBeVisible();
 
+  // «Criar convites» starts with the event (every step can be skipped), then the editor.
   await page.getByRole("link", { name: "Criar convites" }).first().click();
+  await expect(page).toHaveURL(/\/eventos\/novo$/);
+  await expect(page.getByRole("heading", { name: "Que evento é?" })).toBeVisible();
+  await page.getByRole("button", { name: "Saltar tudo e ir para o design" }).click();
   await expect(page).toHaveURL(/\/criar$/);
   await expect(page.getByText("Arraste para aqui o seu convite")).toBeVisible();
 

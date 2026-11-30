@@ -94,6 +94,7 @@ export default function TemplateGallery({
   fontsReady,
   onPick,
   compact = false,
+  initialCategory,
 }: {
   fonts: FontSet;
   fontsReady: boolean;
@@ -101,9 +102,11 @@ export default function TemplateGallery({
   onPick: (design: Design & { pageCount: number }, texts?: Omit<Field, "id">[]) => void;
   /** Inside a dialog: smaller cards. */
   compact?: boolean;
+  /** The kind of event: its templates are shown first (the chips still show the others). */
+  initialCategory?: TemplateCategory | "all";
 }) {
   const [remote, setRemote] = useState<RemoteTemplate[]>([]);
-  const [category, setCategory] = useState<TemplateCategory | "all">("all");
+  const [picked, setCategory] = useState<TemplateCategory | "all" | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,6 +126,8 @@ export default function TemplateGallery({
     ...remote.map((t) => ({ source: "remote" as const, key: `r:${t.id}`, name: t.name, category: t.category, t })),
   ];
   const used = CATEGORIES.filter((c) => entries.some((e) => e.category === c));
+  const wanted = picked ?? initialCategory ?? "all";
+  const category = wanted === "all" || used.includes(wanted) ? wanted : "all";
   const shown = entries.filter((e) => category === "all" || e.category === category);
 
   async function pick(e: Entry) {
