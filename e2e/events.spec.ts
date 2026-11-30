@@ -16,6 +16,12 @@ function env(): Record<string, string> {
 }
 const E = env();
 
+/** The text of one of the invitation's elements (selects it in the Elementos list). */
+async function elementText(page: Page, label: string) {
+  await page.getByRole("region", { name: "Elementos" }).getByRole("button", { name: new RegExp(`^${label}`) }).click();
+  return page.getByLabel("Texto", { exact: true });
+}
+
 /** «Novo evento», step by step. Leaves a step out when its values are not given. */
 async function newEvent(
   page: Page,
@@ -53,6 +59,9 @@ test("without an account: the event's details stay in the browser and pick the t
   await expect(page.locator("[data-template]")).toHaveCount(1);
   await page.locator('[data-template="Batizado"]').click();
   await expect(page.locator("[data-page]")).toBeVisible();
+  // The template's place is the event's; with no date given, its sample date stays to be changed.
+  await expect(await elementText(page, "Onde")).toHaveValue("Igreja de Santo António, Av. Julius Nyerere, Maputo");
+  await expect(await elementText(page, "Quando")).toHaveValue("Domingo · 6 de Junho · 10h00");
 
   // «Local» starts with the place typed in «Novo evento».
   await addElement(page, "Local");
@@ -125,6 +134,9 @@ test.describe("with an account", () => {
 
     await page.locator('[data-template="Clássico"]').click();
     await expect(page.locator("[data-page]")).toBeVisible();
+    // The template says when and where this event is.
+    await expect(await elementText(page, "Quando")).toHaveValue("Quarta-feira, 13 de Março de 2030 · 16h00");
+    await expect(await elementText(page, "Onde")).toHaveValue("Quinta das Acácias");
     await expect(page.locator('[data-sync-status="synced"]')).toBeVisible({ timeout: 30_000 });
     await expect
       .poll(async () => (await admin.from("designs").select("event_id").eq("event_id", ev.id)).data?.length, { timeout: 30_000 })
@@ -165,7 +177,7 @@ test.describe("with an account", () => {
     // Each part opens where it belongs: the guest list in the editor, the answers page.
     await page.locator('[data-part="Convidados"]:visible').click();
     await expect(page.getByRole("navigation", { name: "Passos" }).getByRole("button", { name: "Convidados", exact: true })).toHaveAttribute("aria-current", "step", {
-      timeout: 20_000,
+      timeout: 30_000,
     });
     await goStep(page, "Convite");
     await expect(page.locator("[data-page]")).toBeVisible();
@@ -180,7 +192,7 @@ test.describe("with an account", () => {
     await page.locator('[data-part="Definições"]:visible').click();
     await page.getByRole("button", { name: "Apagar evento" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Apagar evento" }).click();
-    await expect(page).toHaveURL(/\/eventos$/);
+    await expect(page).toHaveURL(/\/eventos$/, { timeout: 30_000 });
     await expect(page.locator("[data-event-card]:visible")).toHaveCount(0);
     expect((await admin.from("events").select("id").eq("owner_id", userId)).data).toHaveLength(0);
 

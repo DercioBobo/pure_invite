@@ -49,3 +49,35 @@ describe("standard templates", () => {
     expect((await PDFDocument.load(out)).getPageCount()).toBe(1);
   });
 });
+
+describe("templates filled from the event", () => {
+  const byId = (id: string) => STANDARD_TEMPLATES.find((t) => t.id === id)!;
+  const textOf = (fields: { label: string; text: string }[], label: string) => fields.find((f) => f.label === label)?.text;
+  const event = { startsAt: "2030-03-13T14:00:00.000Z", venueName: "Quinta Nova", address: "Matola" };
+
+  it("writes the date (in Maputo) and the place in each template's style", () => {
+    const classico = templateFields(byId("classico"), event);
+    expect(textOf(classico, "Quando")).toBe("Quarta-feira, 13 de Março de 2030 · 16h00");
+    expect(textOf(classico, "Onde")).toBe("Quinta Nova, Matola");
+
+    const moderno = templateFields(byId("moderno"), event);
+    expect([textOf(moderno, "Data"), textOf(moderno, "Horas"), textOf(moderno, "Cidade")]).toEqual(["13.03.2030", "16h00", "Quinta Nova"]);
+
+    expect(textOf(templateFields(byId("save-the-date"), event), "Data")).toBe("13 · 03 · 2030");
+    expect(textOf(templateFields(byId("botanico"), event), "Onde")).toBe("16h00 · Quinta Nova, Matola");
+    expect(textOf(templateFields(byId("gala"), event), "Quando")).toBe("Quarta-feira · 13 Março · 16h00");
+  });
+
+  it("keeps the sample text for what the event does not say", () => {
+    const onlyPlace = templateFields(byId("batizado"), { venueName: "Igreja da Polana" });
+    expect(textOf(onlyPlace, "Onde")).toBe("Igreja da Polana");
+    expect(textOf(onlyPlace, "Quando")).toBe("Domingo · 6 de Junho · 10h00");
+    expect(textOf(templateFields(byId("botanico"), { startsAt: event.startsAt }), "Onde")).toBe("16h00 · Quinta das Acácias, Matola");
+    // Without an event, the samples as designed.
+    expect(templateFields(byId("classico")).map((f) => f.text)).toEqual(templateFields(byId("classico"), null).map((f) => f.text));
+  });
+
+  it("every template uses the date or the place somewhere", () => {
+    for (const t of STANDARD_TEMPLATES) expect(t.texts.some((x) => x.fill), t.name).toBe(true);
+  });
+});

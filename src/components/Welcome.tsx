@@ -1,7 +1,7 @@
 "use client";
 
 import { FolderOpen, Sparkles, Upload } from "lucide-react";
-import type { TemplateCategory } from "@/lib/standardTemplates";
+import type { TemplateCategory, TemplateEvent } from "@/lib/standardTemplates";
 import type { Design, Field, FontSet } from "@/lib/types";
 import TemplateGallery from "./TemplateGallery";
 import { ui } from "./ui";
@@ -19,6 +19,7 @@ export default function Welcome({
   onTemplate,
   templateCategory,
   eventLabel,
+  templateEvent,
 }: {
   loading: boolean;
   dragOver: boolean;
@@ -33,6 +34,8 @@ export default function Welcome({
   templateCategory?: TemplateCategory | "all";
   /** The event being prepared (from «Novo evento»), to greet it by name. */
   eventLabel?: string | null;
+  /** The event's date and place, written into the templates. */
+  templateEvent?: TemplateEvent | null;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-6 py-10 text-center">
@@ -83,7 +86,7 @@ export default function Welcome({
       <section className="mt-12 w-full" aria-label="Modelos">
         <h2 className="font-display text-2xl font-semibold text-ink">Ou comece por um modelo</h2>
         <p className="mb-5 mt-1 text-sm text-muted">Escolha um e mude depois os textos, as letras e o lugar de cada coisa.</p>
-        <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={onTemplate} initialCategory={templateCategory} />
+        <TemplateGallery fonts={fonts} fontsReady={fontsReady} onPick={onTemplate} initialCategory={templateCategory} event={templateEvent} />
       </section>
 
       <ol className="mt-14 grid w-full gap-6 text-left sm:grid-cols-3">

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { designFromBytes, designFromPdfBytes, renderDesign } from "@/lib/design";
 import { generatePdf } from "@/lib/generate";
 import { listTemplates, templateBytes, templateThumbUrl, type RemoteTemplate } from "@/lib/remoteTemplates";
-import { CATEGORIES, CATEGORY_LABEL, STANDARD_TEMPLATES, templateFields, type StandardTemplate, type TemplateCategory } from "@/lib/standardTemplates";
+import { CATEGORIES, CATEGORY_LABEL, STANDARD_TEMPLATES, templateFields, type StandardTemplate, type TemplateCategory, type TemplateEvent } from "@/lib/standardTemplates";
 import { withFieldDefaults, type Design, type Field, type FontSet } from "@/lib/types";
 
 type Entry =
@@ -37,25 +37,26 @@ function fetchRemote(t: RemoteTemplate) {
 type Opened = { design: Design & { pageCount: number }; texts?: Omit<Field, "id">[] };
 
 /** Opens an entry for the editor: the background, and a standard template's texts as elements. */
-async function openEntry(e: Entry): Promise<Opened> {
+async function openEntry(e: Entry, event?: TemplateEvent | null): Promise<Opened> {
   if (e.source === "standard") {
-    return { design: await designFromPdfBytes(await buildStandard(e.t), `${e.name}.pdf`), texts: templateFields(e.t) };
+    return { design: await designFromPdfBytes(await buildStandard(e.t), `${e.name}.pdf`), texts: templateFields(e.t, event) };
   }
   return { design: await designFromBytes(await fetchRemote(e.t), `${e.name}.${e.t.kind}`) };
 }
 
 /** What the thumbnail shows: a standard template with its texts drawn on, as it opens in the editor. */
 const previews = new Map<string, Promise<Design>>();
-function preview(e: Entry, fonts: FontSet): Promise<Design> {
-  let p = previews.get(e.key);
+function preview(e: Entry, fonts: FontSet, event: TemplateEvent | null | undefined, eventKey: string): Promise<Design> {
+  const key = `${e.key}|${eventKey}`;
+  let p = previews.get(key);
   if (!p) {
-    p = openEntry(e).then(async ({ design, texts }) => {
+    p = openEntry(e, event).then(async ({ design, texts }) => {
       if (!texts) return design;
       const fields = texts.map((t, i) => withFieldDefaults({ ...t, id: `t${i}` }));
       return designFromPdfBytes(await generatePdf(design, fields, fonts), design.name);
     });
-    previews.set(e.key, p);
-    p.catch(() => previews.delete(e.key));
+    previews.set(key, p);
+    p.catch(() => previews.delete(key));
   }
   return p;
 }
@@ -95,6 +96,7 @@ export default function TemplateGallery({
   onPick,
   compact = false,
   initialCategory,
+  event,
 }: {
   fonts: FontSet;
   fontsReady: boolean;
@@ -104,7 +106,10 @@ export default function TemplateGallery({
   compact?: boolean;
   /** The kind of event: its templates are shown first (the chips still show the others). */
   initialCategory?: TemplateCategory | "all";
+  /** The event's date and place: the templates show them in place of their sample texts. */
+  event?: TemplateEvent | null;
 }) {
+  const eventKey = event ? JSON.stringify([event.startsAt ?? null, event.venueName ?? null, event.address ?? null]) : "";
   const [remote, setRemote] = useState<RemoteTemplate[]>([]);
   const [picked, setCategory] = useState<TemplateCategory | "all" | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -134,7 +139,7 @@ export default function TemplateGallery({
     setError(null);
     setOpening(e.key);
     try {
-      const { design, texts } = await openEntry(e);
+      const { design, texts } = await openEntry(e, event);
       onPick(design, texts);
     } catch (err) {
       setError((err as Error).message || "Não foi possível abrir o modelo.");
@@ -180,7 +185,7 @@ export default function TemplateGallery({
                     // eslint-disable-next-line @next/next/no-img-element -- files from the public bucket, any size
                     <img src={thumb} alt="" className="max-h-full max-w-full object-contain shadow-sm" loading="lazy" />
                   ) : fontsReady ? (
-                    <Thumb id={e.key} load={() => preview(e, fonts)} />
+                    <Thumb key={`${e.key}|${eventKey}`} id={e.key} load={() => preview(e, fonts, event, eventKey)} />
                   ) : null}
                 </span>
                 <span className="mt-1.5 block truncate text-[13px] font-medium text-ink">

@@ -31,6 +31,8 @@ import { fieldIcon, ICON_FILLED, ICON_GRID, ICON_PATHS, ICON_STROKE, type IconNa
 import { IconGlyph, WhatsAppLogo } from "./IconGlyph";
 import { eventMapOf, mapUrl } from "@/lib/maps";
 import { eventType } from "@/lib/eventTypes";
+import type { TemplateEvent } from "@/lib/standardTemplates";
+
 import { countGifts } from "@/lib/giftsDb";
 import { DEFAULT_MESSAGE, waNumber, waUrl } from "@/lib/whatsapp";
 import { LINK_COLUMN, layoutQr, MIN_QR_PT, placeholderLink } from "@/lib/qr";
@@ -100,6 +102,13 @@ import ProjectSwitcher from "./ProjectSwitcher";
 type CompareMode = "off" | "overlay" | "difference";
 type Dialog = "import" | "generate" | "event" | "open" | "rename" | "delete-project" | "templates" | null;
 type Row = Record<string, string>;
+/** What templates need from the event's details. */
+const templateEventOf = (d: Partial<EventDetails>): TemplateEvent => ({
+  startsAt: d.starts_at ?? null,
+  venueName: d.venue_name ?? null,
+  address: d.venue_address ?? null,
+});
+
 type ProjectData = Omit<SavedProject, "version" | "savedAt">;
 type SaveState = { kind: "idle" } | { kind: "saved"; at: number } | { kind: "error" };
 
@@ -428,7 +437,7 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
   // Each guest's own link exists once the invite is saved in the account.
   const hasLinks = !!(account.userId && eventId);
   // The venue from the account event's settings, for «Local» (only while that event is open here).
-  const [eventVenue, setEventVenue] = useState<{ eventId: string; map: string; type?: string } | null>(null);
+  const [eventVenue, setEventVenue] = useState<{ eventId: string; map: string; type?: string; when?: TemplateEvent } | null>(null);
   const accountEvent = hasLinks && eventVenue?.eventId === eventId ? eventVenue : null;
   // Before the account, the place typed in «Novo evento» serves the same purpose.
   const eventMap = accountEvent
@@ -436,13 +445,15 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
     : localDetails
       ? eventMapOf({ map_url: localDetails.map_url ?? null, venue_name: localDetails.venue_name ?? null, venue_address: localDetails.venue_address ?? null })
       : "";
+  /** The event's date and place, which templates write in place of their samples. */
+  const templateEvent = accountEvent ? (accountEvent.when ?? null) : localDetails ? templateEventOf(localDetails) : null;
   /** The kind of event, to show the templates that suit it first. */
   const eventTypeId = accountEvent?.type ?? localDetails?.type ?? null;
   useEffect(() => {
     if (!account.userId || !eventId) return;
     let live = true;
     loadEventDetails(eventId).then(
-      (d) => live && setEventVenue({ eventId, map: eventMapOf(d), type: d.type }),
+      (d) => live && setEventVenue({ eventId, map: eventMapOf(d), type: d.type, when: templateEventOf(d) }),
       () => {},
     );
     return () => {
@@ -574,7 +585,7 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
         details.name,
       );
       setProjectName(details.name);
-      setEventVenue({ eventId: id, map: eventMapOf(details), type: details.type });
+      setEventVenue({ eventId: id, map: eventMapOf(details), type: details.type, when: templateEventOf(details) });
       setStep(r.design ? step : "design");
       account.markSynced(id, r.design, loaded.fields, loaded.guests);
       setNotice({ kind: "info", text: `Evento «${details.name}» aberto.` });
@@ -802,7 +813,7 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
     setProjectName(d.name);
     if (!eventId) return;
     const map = eventMapOf(d);
-    setEventVenue({ eventId, map, type: d.type });
+    setEventVenue({ eventId, map, type: d.type, when: templateEventOf(d) });
     if (map && fields.some((f) => f.map !== undefined && !f.map.trim())) {
       markStep();
       setFields((fs) => fs.map((f) => (f.map !== undefined && !f.map.trim() ? { ...f, map } : f)));
@@ -1908,6 +1919,7 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
               onTemplate={openTemplate}
               templateCategory={eventTypeId ? eventType(eventTypeId).category : undefined}
               eventLabel={eventTypeId || localDetails ? eventName : null}
+              templateEvent={templateEvent}
             />
           ) : (
             <div
@@ -2236,6 +2248,7 @@ export default function Editor({ openEventId, openAtStep }: { openEventId?: stri
             onPick={openTemplate}
             compact
             initialCategory={eventTypeId ? eventType(eventTypeId).category : undefined}
+            event={templateEvent}
           />
         </Modal>
       )}

@@ -33,7 +33,63 @@ export interface TemplateText {
   cx?: number;
   /** Where each guest's name goes. */
   name?: boolean;
+  /** Writes this text from the event's details, in the template's style (null: keep `text`). */
+  fill?: (e: EventParts) => string | null;
 }
+
+/** What a template can know about the event («Novo evento», or its settings). */
+export interface TemplateEvent {
+  /** ISO timestamp. */
+  startsAt?: string | null;
+  venueName?: string | null;
+  address?: string | null;
+}
+
+/** The event's date in Maputo, in words, ready to be put together. */
+export interface DateParts {
+  weekday: string; // «Sábado»
+  day: string; // «13»
+  dd: string; // «13»
+  month: string; // «Março»
+  mm: string; // «03»
+  year: string; // «2027»
+  time: string; // «16h00»
+}
+
+export interface EventParts {
+  date: DateParts | null;
+  /** «Quinta das Acácias, Matola» */
+  place: string | null;
+  /** Just the venue's name (or the address when there is no name). */
+  venue: string | null;
+}
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+export function eventParts(e: TemplateEvent): EventParts {
+  let date: DateParts | null = null;
+  if (e.startsAt && !Number.isNaN(Date.parse(e.startsAt))) {
+    const at = new Date(e.startsAt);
+    const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("pt-PT", { timeZone: "Africa/Maputo", ...o }).format(at);
+    const [hh, min] = part({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).split(":");
+    date = {
+      weekday: capital(part({ weekday: "long" })),
+      day: String(Number(part({ day: "numeric" }))),
+      dd: part({ day: "2-digit" }),
+      month: capital(part({ month: "long" })),
+      mm: part({ month: "2-digit" }),
+      year: part({ year: "numeric" }),
+      time: `${hh}h${min}`,
+    };
+  }
+  const venueName = e.venueName?.trim() || null;
+  const address = e.address?.trim() || null;
+  return { date, place: [venueName, address].filter(Boolean).join(", ") || null, venue: venueName ?? address };
+}
+
+/** A date text: written when the event has a date. */
+const when = (f: (d: DateParts) => string) => (e: EventParts) => (e.date ? f(e.date) : null);
+const where = (e: EventParts) => e.place;
 
 export interface StandardTemplate {
   id: string;
@@ -49,8 +105,9 @@ const A5: [number, number] = [419.53, 595.28];
 const A5_LANDSCAPE: [number, number] = [595.28, 419.53];
 
 /** The template's texts as editor elements (without ids). The name comes first, so the guest list links to it. */
-export function templateFields(t: Pick<StandardTemplate, "size" | "texts">): Omit<Field, "id">[] {
+export function templateFields(t: Pick<StandardTemplate, "size" | "texts">, event?: TemplateEvent | null): Omit<Field, "id">[] {
   const [W] = t.size;
+  const parts = event ? eventParts(event) : null;
   const ordered = [...t.texts.filter((x) => x.name), ...t.texts.filter((x) => !x.name)];
   return ordered.map((x) => {
     const w = x.w ?? W * 0.8;
@@ -59,7 +116,7 @@ export function templateFields(t: Pick<StandardTemplate, "size" | "texts">): Omi
     return {
       kind: "text",
       label: x.label,
-      text: x.text,
+      text: (parts && x.fill?.(parts)) || x.text,
       column: null,
       x: Math.round(((x.cx ?? W / 2) - w / 2) * 10) / 10,
       y: Math.round((centre - h / 2) * 10) / 10,
@@ -159,8 +216,8 @@ const classico: StandardTemplate = {
     { label: "Nome", text: "Maria da Conceição", top: 247, size: 28, font: "great-vibes", color: CL.ink, w: 260, name: true },
     { label: "Convite para", text: "para celebrar connosco o nosso casamento", top: 300, size: 11, font: "prata", color: CL.ink },
     { label: "Anfitriões", text: "Ana & João", top: 360, size: 40, font: "great-vibes", color: CL.gold },
-    { label: "Quando", text: "Sábado, 13 de Março de 2027 · 16h00", top: 410, size: 11, font: "prata", color: CL.ink },
-    { label: "Onde", text: "Jardim Tunduru, Maputo", top: 428, size: 11, font: "prata", color: CL.ink },
+    { label: "Quando", text: "Sábado, 13 de Março de 2027 · 16h00", top: 410, size: 11, font: "prata", color: CL.ink, fill: when((d) => `${d.weekday}, ${d.day} de ${d.month} de ${d.year} · ${d.time}`) },
+    { label: "Onde", text: "Jardim Tunduru, Maputo", top: 428, size: 11, font: "prata", color: CL.ink, fill: where },
   ],
 };
 
@@ -189,8 +246,8 @@ const botanico: StandardTemplate = {
     { label: "Abertura", text: "convidam", top: 230, size: 11, font: "prata", color: BO.deep },
     { label: "Nome", text: "Maria da Conceição", top: 274, size: 28, font: "parisienne", color: BO.deep, w: 260, name: true },
     { label: "Convite para", text: "a celebrar connosco o início da nossa vida juntos", top: 326, size: 10.5, font: "prata", color: BO.deep },
-    { label: "Quando", text: "Sábado · 13 · Março · 2027", top: 392, size: 9.5, font: "lato", color: BO.deep, upper: true, tracking: 0.25 },
-    { label: "Onde", text: "16h00 · Quinta das Acácias, Matola", top: 414, size: 10.5, font: "prata", color: BO.deep },
+    { label: "Quando", text: "Sábado · 13 · Março · 2027", top: 392, size: 9.5, font: "lato", color: BO.deep, upper: true, tracking: 0.25, fill: when((d) => `${d.weekday} · ${d.day} · ${d.month} · ${d.year}`) },
+    { label: "Onde", text: "16h00 · Quinta das Acácias, Matola", top: 414, size: 10.5, font: "prata", color: BO.deep, fill: (e) => (e.date || e.place ? [e.date?.time, e.place ?? "Quinta das Acácias, Matola"].filter(Boolean).join(" · ") : null) },
   ],
 };
 
@@ -219,11 +276,11 @@ const moderno: StandardTemplate = {
     { label: "Nome", text: "Maria da Conceição", top: 256, size: 22, font: "poppins-light", color: MO.ink, w: 260, name: true },
     { label: "Convite para", text: "Para o nosso casamento", top: 304, size: 9, font: "lato", color: MO.ink, upper: true, tracking: 0.3 },
     { label: "Dia", text: "Dia", top: 380, size: 8, font: "lato-bold", color: MO.clay, upper: true, tracking: 0.3, w: 90, cx: A5[0] * 0.25 },
-    { label: "Data", text: "13.03.2027", top: 398, size: 11, font: "lato", color: MO.ink, w: 90, cx: A5[0] * 0.25 },
+    { label: "Data", text: "13.03.2027", top: 398, size: 11, font: "lato", color: MO.ink, w: 90, cx: A5[0] * 0.25, fill: when((d) => `${d.dd}.${d.mm}.${d.year}`) },
     { label: "Hora", text: "Hora", top: 380, size: 8, font: "lato-bold", color: MO.clay, upper: true, tracking: 0.3, w: 90 },
-    { label: "Horas", text: "16h00", top: 398, size: 11, font: "lato", color: MO.ink, w: 90 },
+    { label: "Horas", text: "16h00", top: 398, size: 11, font: "lato", color: MO.ink, w: 90, fill: when((d) => d.time) },
     { label: "Local", text: "Local", top: 380, size: 8, font: "lato-bold", color: MO.clay, upper: true, tracking: 0.3, w: 90, cx: A5[0] * 0.75 },
-    { label: "Cidade", text: "Maputo", top: 398, size: 11, font: "lato", color: MO.ink, w: 90, cx: A5[0] * 0.75 },
+    { label: "Cidade", text: "Maputo", top: 398, size: 11, font: "lato", color: MO.ink, w: 90, cx: A5[0] * 0.75, fill: (e) => e.venue },
   ],
 };
 
@@ -248,8 +305,8 @@ const saveTheDate: StandardTemplate = {
     { label: "Nome", text: "Maria da Conceição", top: 156, size: 18, font: "prata", color: SD.ink, w: 280, name: true },
     { label: "Convite para", text: "Reserve esta data para o casamento de", top: 200, size: 9, font: "lato", color: SD.ink, upper: true, tracking: 0.25 },
     { label: "Anfitriões", text: "Ana & João", top: 236, size: 22, font: "prata", color: SD.ink },
-    { label: "Data", text: "13 · 03 · 2027", top: 300, size: 26, font: "lato", color: SD.rose, tracking: 0.2 },
-    { label: "Onde", text: "Maputo, Moçambique", top: 330, size: 9, font: "lato", color: SD.ink, upper: true, tracking: 0.3 },
+    { label: "Data", text: "13 · 03 · 2027", top: 300, size: 26, font: "lato", color: SD.rose, tracking: 0.2, fill: when((d) => `${d.dd} · ${d.mm} · ${d.year}`) },
+    { label: "Onde", text: "Maputo, Moçambique", top: 330, size: 9, font: "lato", color: SD.ink, upper: true, tracking: 0.3, fill: where },
     { label: "Nota", text: "O convite segue em breve", top: 372, size: 10, font: "prata", color: SD.ink },
   ],
 };
@@ -284,8 +341,8 @@ const festa: StandardTemplate = {
     { label: "Motivo", text: "os 30 anos da Sofia", top: 205, size: 40, font: "great-vibes", color: FE.coral },
     { label: "Abertura", text: "e queremos muito que venhas", top: 250, size: 11, font: "lato", color: FE.ink },
     { label: "Nome", text: "Maria da Conceição", top: 295, size: 22, font: "pacifico", color: FE.ink, w: 260, name: true },
-    { label: "Quando", text: "Sábado · 20 de Março · 15h00", top: 368, size: 9.5, font: "lato-bold", color: FE.ink, upper: true, tracking: 0.25 },
-    { label: "Onde", text: "Casa de praia, Costa do Sol", top: 390, size: 11, font: "lato", color: FE.ink },
+    { label: "Quando", text: "Sábado · 20 de Março · 15h00", top: 368, size: 9.5, font: "lato-bold", color: FE.ink, upper: true, tracking: 0.25, fill: when((d) => `${d.weekday} · ${d.day} de ${d.month} · ${d.time}`) },
+    { label: "Onde", text: "Casa de praia, Costa do Sol", top: 390, size: 11, font: "lato", color: FE.ink, fill: where },
     { label: "Nota", text: "Traz boa disposição!", top: 420, size: 10, font: "lato", color: FE.ink },
   ],
 };
@@ -319,8 +376,8 @@ const batizado: StandardTemplate = {
     { label: "Nome", text: "Maria da Conceição", top: 274, size: 26, font: "parisienne", color: BA.ink, w: 230, name: true },
     { label: "Convite para", text: "para o batizado do nosso querido", top: 326, size: 11, font: "prata", color: BA.ink, w: 290 },
     { label: "Criança", text: "Tomás", top: 372, size: 34, font: "parisienne", color: BA.blue, w: 290 },
-    { label: "Quando", text: "Domingo · 6 de Junho · 10h00", top: 420, size: 9, font: "lato", color: BA.ink, upper: true, tracking: 0.25, w: 290 },
-    { label: "Onde", text: "Igreja de Santo António da Polana", top: 442, size: 10.5, font: "prata", color: BA.ink, w: 290 },
+    { label: "Quando", text: "Domingo · 6 de Junho · 10h00", top: 420, size: 9, font: "lato", color: BA.ink, upper: true, tracking: 0.25, w: 290, fill: when((d) => `${d.weekday} · ${d.day} de ${d.month} · ${d.time}`) },
+    { label: "Onde", text: "Igreja de Santo António da Polana", top: 442, size: 10.5, font: "prata", color: BA.ink, w: 290, fill: where },
   ],
 };
 
@@ -348,8 +405,8 @@ const gala: StandardTemplate = {
     { label: "Abertura", text: "Tem o prazer de convidar", top: 228, size: 11, font: "prata", color: GA.light },
     { label: "Nome", text: "Maria da Conceição", top: 273, size: 28, font: "great-vibes", color: GA.light, w: 260, name: true },
     { label: "Convite para", text: "para uma noite em honra dos 25 anos da empresa", top: 324, size: 10.5, font: "prata", color: GA.light },
-    { label: "Quando", text: "Sexta · 10 Dezembro · 19h30", top: 400, size: 9.5, font: "lato", color: GA.gold, upper: true, tracking: 0.25 },
-    { label: "Onde", text: "Hotel Polana, Maputo", top: 422, size: 11, font: "prata", color: GA.light },
+    { label: "Quando", text: "Sexta · 10 Dezembro · 19h30", top: 400, size: 9.5, font: "lato", color: GA.gold, upper: true, tracking: 0.25, fill: when((d) => `${d.weekday} · ${d.day} ${d.month} · ${d.time}`) },
+    { label: "Onde", text: "Hotel Polana, Maputo", top: 422, size: 11, font: "prata", color: GA.light, fill: where },
     { label: "Traje", text: "Traje de gala", top: 444, size: 10, font: "prata", color: GA.light },
   ],
 };
