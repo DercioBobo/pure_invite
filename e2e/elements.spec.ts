@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addElement, addOption, goStep, guestCount, pasteGuests, startWithSample } from "./helpers";
+import { addElement, addOption, goStep, guestCount, openSection, pasteGuests, startWithSample } from "./helpers";
 
 // A 2×1 PNG: twice as wide as it is tall.
 const PNG_2x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGP4z8DAwMDAAAAOAgH/2bl8MAAAAABJRU5ErkJggg==", "base64");
@@ -89,6 +89,7 @@ test("Mostrar em: an element only on some invites, chosen by a column", async ({
   await page.locator("[data-image-file]").setInputFiles({ name: "selo.png", mimeType: "image/png", buffer: PNG_2x1 });
   await expect(page.locator("[data-image]")).toHaveCount(1);
   const panel = page.locator("aside").filter({ has: page.getByLabel("Nome do campo") });
+  await openSection(page, "Mostrar em");
   await panel.getByRole("group", { name: "Mostrar em" }).getByRole("button", { name: "Só em alguns" }).click();
   await panel.getByLabel("Quando a coluna").selectOption("VIP");
   await expect(panel.locator("[data-showif-count]")).toHaveAttribute("data-showif-count", "2"); // anything written

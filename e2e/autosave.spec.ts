@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { goStep, guestCount, openMore, pasteGuests, startWithSample } from "./helpers";
+import { goStep, guestCount, openMore, openSection, pasteGuests, startWithSample } from "./helpers";
 
 test("work survives a page reload, and 'Começar de novo' clears it", async ({ page }) => {
   const errors: string[] = [];
@@ -13,6 +13,7 @@ test("work survives a page reload, and 'Começar de novo' clears it", async ({ p
   await page.locator('[data-field="f1"]').click();
   await openMore(page);
   await page.getByLabel("X (mm)").fill("25");
+  await openSection(page, "Cor");
   await page.getByLabel("Cor", { exact: true }).fill("#aa0000");
   await expect(page.getByText(/^Guardado às/)).toBeVisible();
   await page.waitForTimeout(1200); // let the debounced save of the last edit land

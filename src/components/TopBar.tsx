@@ -82,6 +82,7 @@ export default function TopBar({
   onOpenEvents,
   onEventDetails,
   onUnlink,
+  localOnly,
   onSignOut,
 }: {
   /** The open invitation's name and menu (switch, new, rename, delete). */
@@ -106,6 +107,8 @@ export default function TopBar({
   onOpenEvents: () => void;
   onEventDetails: () => void;
   onUnlink: () => void;
+  /** Unlinked on purpose («Desligar da conta»): not saved to the account by itself. */
+  localOnly: boolean;
   onSignOut: () => void;
 }) {
   const linked = !!userId && !!eventId;
@@ -164,11 +167,20 @@ export default function TopBar({
               </button>
             )}
           </span>
-        ) : userId && hasDesign ? (
-          <button onClick={onSaveToAccount} disabled={sync.kind === "syncing"} className={ui.secondary}>
-            {sync.kind === "syncing" ? <LoaderCircle size={16} className="animate-spin" /> : <UploadCloud size={16} />}
-            Guardar na conta
+        ) : userId && hasDesign && localOnly && sync.kind !== "syncing" ? (
+          // Unlinked on purpose: saving to the account again is the host's choice.
+          <button onClick={onSaveToAccount} className={ui.secondary} title="Este convite está só neste navegador">
+            <UploadCloud size={16} /> Guardar na conta
           </button>
+        ) : userId && hasDesign && sync.kind === "error" ? (
+          <button onClick={onSaveToAccount} title={sync.message} className="flex items-center gap-1.5 text-[13px] font-medium text-danger hover:underline" data-sync-status="error">
+            <CloudOff size={16} /> Não guardado. Tentar de novo
+          </button>
+        ) : userId && hasDesign ? (
+          // The first, automatic save to the account is on its way.
+          <span className="flex items-center gap-1.5 text-[13px] text-muted" data-sync-status="syncing">
+            <LoaderCircle size={16} className="animate-spin" /> A guardar…
+          </span>
         ) : localError ? (
           <span className="text-[13px] font-medium text-danger" title="O navegador recusou guardar (espaço cheio ou janela privada?)">
             Não foi possível guardar

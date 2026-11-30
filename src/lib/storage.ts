@@ -30,6 +30,8 @@ export interface SavedProject {
   /** Event in the host's account this work is linked to (null = only in this browser). */
   eventId?: string | null;
   eventName?: string | null;
+  /** The host chose «Desligar da conta»: stays only in this browser, not saved to the account by itself. */
+  localOnly?: boolean;
   /** The room plan (tables, dance floor…), if one was started. */
   floorPlan?: FloorPlan | null;
 }

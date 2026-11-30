@@ -5,11 +5,14 @@ export async function goStep(page: Page, label: "Convite" | "Convidados" | "Envi
   await page.getByRole("navigation", { name: "Passos" }).getByRole("button", { name: label, exact: true }).click();
 }
 
-/** Expands "Mais opções" in the field settings (position, minimum size…). */
-export async function openMore(page: Page) {
-  const toggle = page.getByRole("button", { name: "Mais opções" });
+/** Opens a folding section of the field settings ("Cor", "Disposição", "Mostrar em"…). */
+export async function openSection(page: Page, name: "Fonte" | "Cor" | "Disposição" | "Mostrar em" | "Mais opções") {
+  const toggle = name === "Mais opções" ? page.getByRole("button", { name }) : page.locator(`[data-section="${name}"] > button`);
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
 }
+
+/** Expands "Mais opções" in the field settings (position, minimum size…). */
+export const openMore = (page: Page) => openSection(page, "Mais opções");
 
 /** Loads the sample design and adds the first text field where the name goes. */
 export async function startWithSample(page: Page, at = { x: 0.5, y: 0.41 }) {

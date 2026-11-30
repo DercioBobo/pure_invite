@@ -148,6 +148,10 @@ export default function Editor() {
   const [guides, setGuides] = useState<Guides | null>(null);
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [eventId, setEventId] = useState<string | null>(null);
+  /** Unlinked on purpose: not saved to the account automatically. */
+  const [localOnly, setLocalOnly] = useState(false);
+  /** The invitation the automatic first save to the account was tried for. */
+  const autoSaveTried = useRef<string | null>(null);
   /** The open project's name (also the event's name once saved to the account). */
   const [eventName, setEventName] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
@@ -250,6 +254,8 @@ export default function Editor() {
     setFloorPlan(cleanPlan(project?.floorPlan));
     setPreviewIndex(project?.previewIndex ?? 0);
     setEventId(project?.eventId ?? null);
+    setLocalOnly(!!project?.localOnly);
+    autoSaveTried.current = null;
     setEventName(name);
     setSelectedId(null);
     setOutput(null);
@@ -305,10 +311,10 @@ export default function Editor() {
   // Save fields and guests 1 s after the last change.
   useEffect(() => {
     if (!restored) return;
-    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName, floorPlan };
+    pendingRef.current = { fields, guests, guestImport: null, previewIndex, eventId, eventName, floorPlan, localOnly };
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flushSave, 1000);
-  }, [fields, guests, floorPlan, previewIndex, eventId, eventName, restored, flushSave]);
+  }, [fields, guests, floorPlan, previewIndex, eventId, eventName, localOnly, restored, flushSave]);
 
   // Save straight away when the tab is hidden or closed; warn if a save is still pending.
   useEffect(() => {
@@ -451,8 +457,19 @@ export default function Editor() {
     if (!design) return;
     const name = eventName || design.name.replace(/\.[^.]+$/, "") || "O meu evento";
     setProjectName(name);
+    setLocalOnly(false);
     await account.saveToAccount(name);
   }
+
+  // Signed in, the invite goes to the account by itself as soon as it has a design: one place
+  // where the work is saved, no button to remember. Tried once per invitation; if it fails
+  // (the account already has 2 events, no connection…) the top bar offers to try again.
+  useEffect(() => {
+    if (!restored || !account.userId || !design || eventId || localOnly || !projectId) return;
+    if (autoSaveTried.current === projectId) return;
+    autoSaveTried.current = projectId;
+    void saveToAccount();
+  });
 
   /** Renames the open project (and its event in the account, if linked). */
   function setProjectName(name: string) {
@@ -556,6 +573,7 @@ export default function Editor() {
   function unlinkFromAccount() {
     if (!window.confirm("Desligar este trabalho da conta? O evento continua guardado na conta; as próximas alterações ficam só neste navegador.")) return;
     setEventId(null);
+    setLocalOnly(true);
     setLinkTokens({});
   }
 
@@ -1349,6 +1367,7 @@ export default function Editor() {
         onOpenEvents={() => setDialog("open")}
         onEventDetails={() => setDialog("event")}
         onUnlink={unlinkFromAccount}
+        localOnly={localOnly}
         onSignOut={() => void account.signOut()}
       />
 
@@ -1672,9 +1691,15 @@ export default function Editor() {
                       <div className={`rounded-2xl p-4 text-[13px] ${needsLinks ? "bg-wine-soft text-wine" : "bg-linen/60 text-ink/80"}`}>
                         {needsLinks && <p className="font-semibold">O QR code precisa da sua conta</p>}
                         <p className={`leading-relaxed ${needsLinks ? "mt-1" : ""}`}>
-                          Guarde o convite na sua conta para enviar a cada convidado o seu link por WhatsApp e ver quem vem.
+                          {account.userId
+                            ? "Na sua conta, cada convidado recebe o seu link por WhatsApp e vê quem vem."
+                            : "Entre na sua conta para enviar a cada convidado o seu link por WhatsApp e ver quem vem. O convite fica lá guardado."}
                         </p>
-                        {account.userId ? (
+                        {account.userId && !localOnly && account.status.kind !== "error" ? (
+                          <p className="mt-3 flex items-center gap-1.5 text-muted">
+                            <LoaderCircle size={14} className="animate-spin" /> A guardar na conta…
+                          </p>
+                        ) : account.userId ? (
                           <button onClick={saveToAccount} className={`${ui.primary} mt-3 w-full`}>
                             <UploadCloud size={16} /> Guardar na conta
                           </button>

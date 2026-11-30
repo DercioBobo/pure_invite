@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
+import { openSection } from "./helpers";
 
 function env(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -40,6 +41,7 @@ test("start from a standard template, then switch to another", async ({ page }) 
   await couple.click();
   await page.getByRole("textbox", { name: "Texto", exact: true }).fill("Rita & Paulo");
   await expect(page.locator('[data-field][data-shows="Rita & Paulo"]')).toBeVisible();
+  await openSection(page, "Fonte");
   await page.getByRole("radio", { name: "Pinyon Script" }).click();
   // With an element selected and the long font list open, the page itself never scrolls.
   const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && window.scrollY === 0);

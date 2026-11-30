@@ -25,7 +25,8 @@ interface Input {
 const EMPTY_GUESTS: GuestList = { columns: [], rows: [], ids: [] };
 
 /**
- * Keeps the editor's event in the host's account: creates it on "Guardar na conta",
+ * Keeps the editor's event in the host's account: creates it on the first save (automatic once
+ * signed in with a design),
  * then pushes design/fields/guest changes 2 s after they happen.
  */
 export function useAccountSync({ restored, eventId, setEventId, design, fields, guests, nameOf }: Input) {

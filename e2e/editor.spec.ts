@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addElement, goStep, openMore, pasteGuests, showInvitation, startWithSample } from "./helpers";
+import { addElement, goStep, openMore, openSection, pasteGuests, showInvitation, startWithSample } from "./helpers";
 
 const num = async (page: Page, label: string) => parseFloat(await page.getByLabel(label).inputValue());
 
@@ -68,6 +68,7 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   await page.getByLabel("O que escrever").selectOption("Mesa");
   await openMore(page);
   await page.getByLabel("Antes do valor").fill("Mesa ");
+  await openSection(page, "Fonte");
   await page.getByLabel("Maiúsculas").check();
   await page.getByRole("radio", { name: "Prata" }).click();
   await expect(page.getByRole("radio", { name: "Prata" })).toHaveAttribute("aria-checked", "true");
@@ -77,6 +78,7 @@ test("prefix, uppercase, wrapping, and leaving the print check", async ({ page }
   await page.getByRole("button", { name: "mais longo" }).click();
   const shrunkText = await page.getByText(/^Reduzido para/).textContent();
   const shrunk = parseFloat(shrunkText!.match(/[\d.]+/)![0]);
+  await openSection(page, "Disposição");
   await page.getByRole("button", { name: "Mais linhas" }).click();
   await openMore(page);
   await page.getByLabel("Altura (mm)").fill("24");

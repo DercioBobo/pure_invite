@@ -37,6 +37,65 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Which folding sections are open. Kept outside the component so the same sections stay open
+ * when another element is selected, or the panel closes and opens again.
+ */
+let openSections = new Set<string>();
+
+function useSections() {
+  const [open, setOpen] = useState(openSections);
+  const toggle = (title: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      openSections = next;
+      return next;
+    });
+  return { isOpen: (title: string) => open.has(title), toggle };
+}
+
+/** A group that folds away; while closed, `summary` shows its current value next to the title. */
+function Section({
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  summary?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="border-t border-hairline first:border-t-0" data-section={title}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-linen/40"
+      >
+        <span className="text-[13px] font-semibold text-ink">{title}</span>
+        {!open && summary && <span className="ml-auto flex min-w-0 items-center gap-1.5 truncate text-[12px] text-muted">{summary}</span>}
+        <ChevronDown size={16} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""} ${!open && summary ? "" : "ml-auto"}`} />
+      </button>
+      {open && <div className="space-y-3 px-5 pb-5">{children}</div>}
+    </section>
+  );
+}
+
+const ALIGN_LABEL: Record<Align, string> = { left: "À esquerda", center: "Ao centro", right: "À direita" };
+
+const colourSummary = (c: string) => (
+  <>
+    <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/10" style={{ background: c }} />
+    {SWATCHES.find(([s]) => s === c.toLowerCase())?.[1] ?? c}
+  </>
+);
+
 function NumberInput({
   label,
   value,
@@ -170,7 +229,9 @@ export default function FieldPanel({
   /** The venue from the account event's settings ("" when there is none). */
   eventMap?: string;
 }) {
-  const [more, setMore] = useState(false);
+  const { isOpen, toggle } = useSections();
+  const more = isOpen("Mais opções");
+  const section = (title: string) => ({ title, open: isOpen(title), onToggle: () => toggle(title) });
 
   const mmInput = (key: "x" | "y" | "w" | "h", label: string) => (
     <NumberInput
@@ -185,7 +246,7 @@ export default function FieldPanel({
   const moreToggle = (
     <button
       type="button"
-      onClick={() => setMore((m) => !m)}
+      onClick={() => toggle("Mais opções")}
       aria-expanded={more}
       className="flex w-full items-center justify-between border-t border-hairline px-5 py-4 text-[13px] font-semibold text-ink hover:bg-linen/40"
     >
@@ -202,7 +263,7 @@ export default function FieldPanel({
     </div>
   );
 
-  const visibility = <Visibility field={field} columns={columns} rows={rows ?? null} onChange={onChange} />;
+  const visibility = <Visibility field={field} columns={columns} rows={rows ?? null} onChange={onChange} section={section("Mostrar em")} />;
 
   if (field.kind === "qr") {
     const tooSmall = Math.min(field.w, field.h) < MIN_QR_PT;
@@ -221,7 +282,7 @@ export default function FieldPanel({
           />
           {tooSmall && <p className="text-[13px] text-danger">Abaixo de 2 cm alguns telemóveis podem não o ler.</p>}
         </Group>
-        <Group title="Cor">
+        <Section {...section("Cor")} summary={colourSummary(field.color)}>
           <ColourPicker value={field.color} onChange={(color) => onChange({ color })} />
           <label className="flex items-center gap-2.5 text-sm text-ink">
             <input
@@ -233,7 +294,7 @@ export default function FieldPanel({
             Fundo branco
           </label>
           <p className={ui.hint}>Use cores escuras. Em designs escuros, mantenha o fundo branco.</p>
-        </Group>
+        </Section>
         {visibility}
         {moreToggle}
         {more && (
@@ -256,6 +317,7 @@ export default function FieldPanel({
   const own = ownText(field);
   const mapped = !!(columns && field.column && !own);
   const usedSize = layout && layout.lines.length > 0 ? layout.size : null;
+  const font = FONTS.find((f) => f.id === field.fontId);
 
   return (
     <div>
@@ -354,7 +416,18 @@ export default function FieldPanel({
         {fieldIcon(field) && <IconModePicker field={field} onChange={onChange} />}
       </Group>
 
-      <Group title="Letra">
+      <Section
+        {...section("Fonte")}
+        summary={
+          layout?.overflow ? (
+            <span className="font-medium text-danger">Não cabe na caixa</span>
+          ) : (
+            <>
+              <span className="truncate" style={{ fontFamily: `"${font?.css}"` }}>{font?.label}</span>· {Math.round((usedSize ?? field.maxSize) * 10) / 10} pt
+            </>
+          )
+        }
+      >
         <FontPicker value={field.fontId} sample={sample} onChange={(fontId) => onChange({ fontId })} />
         <div className="grid grid-cols-2 items-end gap-2">
           <NumberInput label="Tamanho" suffix="pt" value={field.maxSize} min={4} max={300} onChange={(v) => onChange({ maxSize: v })} />
@@ -377,13 +450,16 @@ export default function FieldPanel({
         ) : layout && layout.lines.length > 1 ? (
           <p className={ui.hint}>Em {layout.lines.length} linhas.</p>
         ) : null}
-      </Group>
+      </Section>
 
-      <Group title="Cor">
+      <Section {...section("Cor")} summary={colourSummary(field.color)}>
         <ColourPicker value={field.color} onChange={(color) => onChange({ color })} />
-      </Group>
+      </Section>
 
-      <Group title="Disposição">
+      <Section
+        {...section("Disposição")}
+        summary={`${ALIGN_LABEL[field.align]} · ${field.fit === "wrap" ? "mais linhas" : "reduzir letra"}`}
+      >
         <Segmented<Align>
           label="Alinhamento"
           value={field.align}
@@ -409,7 +485,7 @@ export default function FieldPanel({
         {field.fit === "wrap" && (
           <NumberInput label="Máximo de linhas" value={field.maxLines} min={1} max={20} onChange={(v) => onChange({ maxLines: Math.round(v) })} />
         )}
-      </Group>
+      </Section>
 
       {visibility}
       {moreToggle}
@@ -562,11 +638,13 @@ function Visibility({
   columns,
   rows,
   onChange,
+  section,
 }: {
   field: Field;
   columns: string[] | null;
   rows: Record<string, string>[] | null;
   onChange: (patch: Partial<Field>) => void;
+  section: { title: string; open: boolean; onToggle: () => void };
 }) {
   const cond = field.showIf?.column ? field.showIf : null;
   const cols = (columns ?? []).filter((c) => c !== LINK_COLUMN);
@@ -575,7 +653,7 @@ function Visibility({
   const listId = `showif-${field.id}`;
 
   return (
-    <Group title="Mostrar em">
+    <Section {...section} summary={field.showIf ? "Só em alguns" : "Todos os convites"}>
       <Segmented<"all" | "some">
         label="Mostrar em"
         value={cond ? "some" : "all"}
@@ -625,7 +703,7 @@ function Visibility({
           </p>
         </>
       )}
-    </Group>
+    </Section>
   );
 }
 

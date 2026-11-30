@@ -74,13 +74,8 @@ test("save to account, QR links on every invite, guest page, sync and reopen", a
   await pasteGuests(page, "Nome\tMesa\nAna Machava\t4\nJoão Silva\t7\nMaria da Conceição\t2\n");
   await expectGuestCount(page, 3);
 
-  await goStep(page, "Convite");
-  // No personal links before the account: no QR code or Link to add yet.
-  await expect(await addOption(page, "QR code")).toBeDisabled();
-  await expect(await addOption(page, "Link")).toBeDisabled();
-
-  // Save to the account.
-  await page.getByRole("button", { name: "Guardar na conta" }).click();
+  // Signed in, the invite is saved to the account by itself: no button to press.
+  await expect(page.getByRole("button", { name: "Guardar na conta" })).toHaveCount(0);
   await expect(page.locator('[data-sync-status="synced"]')).toBeVisible({ timeout: 30_000 });
   await goStep(page, "Convite");
   await expect(await addOption(page, "Link")).toBeEnabled(); // now each guest has a link
